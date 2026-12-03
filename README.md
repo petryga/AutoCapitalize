@@ -53,6 +53,16 @@ If it capitalizes something you didn't want, press **Delete** right after it and
 
 The full list is in [`AutoCapitalize.spoon/init.lua`](AutoCapitalize.spoon/init.lua), and you can add to it (see [Settings](#settings)).
 
+## Privacy
+
+AutoCapitalize needs Accessibility permission, which lets it see what you type. Here's exactly what it does with that:
+
+- **It keeps only the last 24–48 characters** before the cursor, in memory, so it can tell where a sentence starts. It forgets them when you click, switch apps, press Return or use a shortcut.
+- **Nothing is saved or sent anywhere.** No files, no network access. If you turn on debug logging, the Hammerspoon console shows the words it corrects; it's off by default.
+- **Password fields are hidden from it by macOS**, as they are from every app.
+- **When it reads a field**, it asks for only the characters just before the cursor, never the whole text.
+- It's about 800 lines of Lua in [`AutoCapitalize.spoon`](AutoCapitalize.spoon), so you can read all of it.
+
 ## Install
 
 1. **Install Hammerspoon**, if you don't have it:
