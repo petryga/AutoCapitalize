@@ -17,12 +17,12 @@ R.closers = { '"', "'", ")", "]", "}", "”", "’", "»" }
 R.defaultAbbreviations = {
   "e.g.", "i.e.", "etc.", "vs.", "approx.", "a.m.", "p.m.", "cf.", "viz.",
   "mr.", "mrs.", "ms.", "dr.", "prof.", "jr.", "sr.", "st.",
-  "inc.", "ltd.", "dept.", "ph.d.", "al.",
+  "inc.", "ltd.", "dept.", "ph.d.", "al.", "u.s.", "u.k.",
 }
 
 --- Abbreviations that often end a sentence too ("Bring pens, paper, etc. Then leave").
 --- After these, the next word gets a capital when it's a common sentence starter.
-R.sentenceEndingAbbreviations = { "etc.", "a.m.", "p.m." }
+R.sentenceEndingAbbreviations = { "etc.", "a.m.", "p.m.", "u.s.", "u.k." }
 
 --- Words that usually start a sentence. Used only after sentenceEndingAbbreviations.
 R.sentenceStarters = {
@@ -95,7 +95,7 @@ end
 --- Is this one character part of a word? Letters (ASCII, Latin, Greek, Cyrillic), digits and "_".
 --- Everything else (spaces, punctuation, curly quotes, dashes, "…", emoji) ends a word.
 function R.isWordChar(ch)
-  if ch:match("^[%w_]$") then return true end
+  if #ch == 1 then return ch:match("^[%w_]$") ~= nil end
   local ok, len = pcall(utf8.len, ch)
   if not ok or len ~= 1 then return false end
   local cp = utf8.codepoint(ch)

@@ -162,6 +162,8 @@ local moveKeys = keySet({ "left", "right", "up", "down", "escape", "home", "end"
 -- underline. With any other modifier (Cmd+Opt+I opens DevTools) or with Ctrl (Ctrl+B moves the
 -- cursor) they count as a change.
 local harmlessShortcuts = keySet({ "c", "s", "b", "i", "u" })
+-- Paste, cut, undo: slow apps can take a moment to apply them before we read the field.
+local slowShortcuts = keySet({ "v", "x", "z" })
 
 local S = {
   enabled = true,
@@ -235,6 +237,8 @@ end
 --- Calls in quick succession (a held arrow key) share one read.
 --- With `waitForPause`, keys pass through untouched until the read has happened (used when the
 --- app is slow, so the read is sure to include everything typed meanwhile).
+local appExcluded, usingIME, prefetch   -- defined below; reset needs them
+
 local function reset(delay, waitForPause, trustStart)
   if S.engine then S.engine:reset() end
   S.generation = S.generation + 1
@@ -246,26 +250,31 @@ local function reset(delay, waitForPause, trustStart)
     local gen = S.generation
     obj._prefetch = hs.timer.doAfter(delay, function()
       obj._prefetch = nil
-      if S.generation ~= gen or not S.engine or not S.engine:needsContext() then return end
-      if appExcluded(S.frontID) or usingIME() then return end
-      local ok, ctx, why, selected = pcall(readContext, BACKGROUND_BUDGET)
-      if S.generation ~= gen or not S.engine:needsContext() then return end
-      if ok and ctx then
-        S.engine:setContext(ctx, selected)
-        S.waiting = false
-      elseif S.waiting and not (ok and why == "slow") then
-        S.engine:setContext(nil)   -- not a field we handle: stay off until the next reset
-        S.waiting = false
-      end
-      -- Otherwise keep only a good answer: the next key asks again (or, when waiting,
-      -- the next pause does).
+      prefetch(gen)
     end)
   end
 end
 
+--- The background read scheduled by reset().
+function prefetch(gen)
+  if S.generation ~= gen or not S.engine or not S.engine:needsContext() then return end
+  if appExcluded(S.frontID) or usingIME() then return end
+  local ok, ctx, why, selected = pcall(readContext, BACKGROUND_BUDGET)
+  if S.generation ~= gen or not S.engine:needsContext() then return end
+  if ok and ctx then
+    S.engine:setContext(ctx, selected)
+    S.waiting = false
+  elseif S.waiting and not (ok and why == "slow") then
+    S.engine:setContext(nil)   -- not a field we handle: stay off until the next reset
+    S.waiting = false
+  end
+  -- Otherwise keep only a good answer: the next key asks again (or, when waiting,
+  -- the next pause does).
+end
+
 local PAUSE = 0.15   -- seconds without typing before reading a slow app's field
 
-local function appExcluded(bundleID)
+function appExcluded(bundleID)
   if not bundleID then return false end
   local cached = S.excludedCache[bundleID]
   if cached ~= nil then return cached end
@@ -282,7 +291,7 @@ end
 
 --- Is an input method (Chinese, Japanese, Korean...) active? Checked at most once a second,
 --- and right after any reset (switching input sources is a shortcut or a click).
-local function usingIME()
+function usingIME()
   local now = hs.timer.secondsSinceEpoch()
   if now - S.imeCheckedAt > 1 then
     S.ime = hs.keycodes.currentMethod() ~= nil
@@ -359,7 +368,7 @@ local function handleKey(event)
     if flags.cmd and (code == keys["up"] or code == keys["home"]) then
       reset(0.1, false, true)   -- jumped to the start of the field: a position of 0 is real
     elseif not (harmlessShortcuts[code] and flags.cmd and not (flags.ctrl or flags.alt or flags.shift)) then
-      reset(0.1)
+      reset(slowShortcuts[code] and 0.25 or 0.1)   -- give a paste or undo time to land
     end
     return false
   end
@@ -435,8 +444,11 @@ local function menuItems()
   }
   if S.enabled then
     items[#items + 1] = { title = "Turn off for 1 hour", fn = function() obj:pause(3600) end }
+    items[#items + 1] = { title = "Turn off for today", fn = function() obj:pauseForToday() end }
   elseif obj._resume then
-    items[#items + 1] = { title = "Off until " .. os.date("%H:%M", S.resumeAt), disabled = true }
+    local today = os.date("%Y%m%d") == os.date("%Y%m%d", S.resumeAt)
+    items[#items + 1] = { title = today and ("Off until " .. os.date("%H:%M", S.resumeAt))
+                                         or "Off until tomorrow", disabled = true }
   end
   local app = hs.application.frontmostApplication()
   local id = app and app:bundleID()
@@ -511,6 +523,7 @@ function obj:start()
   -- A click moves the cursor somewhere we can't see; read the field once the click is done.
   self._mouseTap = hs.eventtap.new({ types.leftMouseDown, types.rightMouseDown, types.otherMouseDown,
                                      types.leftMouseUp }, function(event)
+    if appExcluded(S.frontID) then return false end
     if event:getType() == types.leftMouseUp then reset(0.1) else reset() end
     return false
   end)
@@ -588,6 +601,15 @@ function obj:pause(seconds)
   return self
 end
 
+--- AutoCapitalize:pauseForToday()
+--- Method
+--- Turns capitalizing off until midnight. Does nothing if it's already off.
+function obj:pauseForToday()
+  local t = os.date("*t")
+  local midnight = os.time({ year = t.year, month = t.month, day = t.day + 1, hour = 0 })
+  return self:pause(midnight - os.time())
+end
+
 function obj:_scheduleResume()
   if self._resume then self._resume:stop() end
   self._resume = hs.timer.doAfter(math.max(1, S.resumeAt - os.time()), function()
@@ -614,5 +636,9 @@ function obj:bindHotkeys(mapping)
   }, mapping)
   return self
 end
+
+-- For tests/init_smoke.lua only.
+obj._test = { reset = reset, prefetch = prefetch, handleKey = handleKey, appExcluded = appExcluded, usingIME = usingIME,
+              state = S, readContext = readContext }
 
 return obj

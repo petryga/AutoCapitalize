@@ -104,10 +104,11 @@ eq("slow title", reason({ field = textArea("", 0), slow = { title = true } }), "
 eq("slow focus", reason({ field = textArea("", 0), slow = { focus = true } }), "slow")
 eq("slow range", reason({ field = textArea("", 0), slow = { AXSelectedTextRange = true } }), "slow")
 eq("slow role", reason({ field = textArea("", 0), slow = { AXRole = true } }), "slow")
-eq("slow value at cursor 0", reason({ field = textArea("", 0), slow = { AXValue = true } }), "slow")
+local noCount = textArea("x", 0) noCount.AXNumberOfCharacters = nil
+eq("slow value at cursor 0", reason({ field = noCount, slow = { AXValue = true } }), "slow")
 eq("slow value in fallback", reason({ field = textArea("Hi. yo", 6), noStringForRange = true, slow = { AXValue = true } }), "slow")
 -- a missing value that arrives in time is not "slow"
-local noValue = textArea("", 0) noValue.AXValue = nil
+local noValue = textArea("", 0) noValue.AXValue = nil noValue.AXNumberOfCharacters = nil
 eq("missing value in time", reason({ field = noValue }), "text: ")
 -- every call costs 30 ms, budget 100 ms: runs out partway
 eq("budget runs out", reason({ field = textArea("", 0), cost = 0.03 }, 0.1), "slow")
@@ -157,3 +158,30 @@ eq("before: slow -> nil", before({ field = textArea("so i", 4), slow = { AXSelec
 eq("title match ignores case", reason({ title = "Technical interview – Zoom", field = textArea("", 0) }), "text: \n")
 local opts2 = { excludedTitles = { "Interview" } }
 eq("title match ignores case (excluded)", select(2, C.read(fakeAX({ title = "Technical interview", field = textArea("", 0) }), 0.1, opts2)), "excluded title")
+
+---------------------------------------------------------------------------
+-- Fifth review
+
+-- position 0 in a long note: decided from the length, without reading the whole value
+do
+  local big = textArea(string.rep("a", 5000), 0)
+  local axB, callsB = fakeAX({ field = big })
+  eq("long field at 0", C.read(axB, 0.1, opts), "")
+  local readValue = false
+  for _, c in ipairs(callsB) do if c == "AXValue" then readValue = true end end
+  eq("long field at 0: value not read", readValue, false)
+end
+
+-- a missing role isn't remembered: the next read tries again
+do
+  local cacheR = {}
+  local field = { AXSelectedTextRange = { location = 0, length = 0 } }   -- no role yet
+  local axR = fakeAX({ field = field })
+  axR.same = function(a, b) return a == b end
+  local o3 = { cache = cacheR }
+  local _, why1 = C.read(axR, 0.1, o3)
+  eq("no role: not a text field", why1, "not a text field")
+  eq("no role: not cached", cacheR.verdict, nil)
+  field.AXRole, field.AXValue, field.AXNumberOfCharacters = "AXTextArea", "", 0
+  eq("role arrives: read works", C.read(axR, 0.1, o3), "\n")
+end

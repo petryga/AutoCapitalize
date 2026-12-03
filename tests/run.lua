@@ -1,6 +1,6 @@
 -- Tiny test runner. No dependencies.
 --   lua tests/run.lua                         (needs Lua 5.4: brew install lua)
---   hs -c 'dofile("/path/to/tests/run.lua")'  (uses Hammerspoon's own Lua)
+--   hs -c 'dofile("/path/to/tests/run.lua")'  (uses Hammerspoon's own Lua; also runs init_smoke.lua)
 
 local here = debug.getinfo(1, "S").source:sub(2):match("(.*/)") or "./"
 package.path = here .. "../AutoCapitalize.spoon/?.lua;" .. package.path
@@ -17,7 +17,7 @@ _G.test = {
   end,
 }
 
-for _, file in ipairs({ "rules_test.lua", "engine_test.lua", "context_test.lua" }) do
+for _, file in ipairs({ "rules_test.lua", "engine_test.lua", "context_test.lua", "init_smoke.lua" }) do
   dofile(here .. file)
 end
 

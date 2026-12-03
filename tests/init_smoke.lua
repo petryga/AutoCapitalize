@@ -1,0 +1,41 @@
+-- Smoke test for init.lua. Runs only inside Hammerspoon (hs -c), where the real APIs exist.
+-- Loads a second copy of the Spoon, starts and stops it (no taps stay on, no settings change),
+-- then calls its internal functions directly.
+if not hs then return end
+local eq = test.eq
+local here = debug.getinfo(1, "S").source:sub(2):match("(.*/)") or "./"
+
+local ok, o = pcall(dofile, here .. "../AutoCapitalize.spoon/init.lua")
+eq("init.lua loads", ok, true)
+if not ok then print(o) return end
+
+o.showMenubar = false
+o.logger = hs.logger.new("AutoCapSmoke", "nothing")
+eq("start", (pcall(o.start, o)), true)
+eq("stop", (pcall(o.stop, o)), true)
+
+local T = o._test
+eq("appExcluded defined", type(T.appExcluded), "function")
+eq("usingIME defined", type(T.usingIME), "function")
+eq("prefetch defined", type(T.prefetch), "function")
+
+-- the background read after a click, Return or app switch
+T.reset()
+local okP, errP = pcall(T.prefetch, T.state.generation)
+eq("background read runs", okP and "ok" or tostring(errP), "ok")
+
+-- excluded apps
+eq("Terminal excluded", T.appExcluded("com.apple.Terminal"), true)
+eq("JetBrains prefix excluded", T.appExcluded("com.jetbrains.intellij"), true)
+eq("Notes not excluded", T.appExcluded("com.apple.Notes"), false)
+
+-- a key press goes through the handler without errors (the letter isn't posted anywhere)
+T.reset()
+local key = hs.eventtap.event.newKeyEvent({}, "a", true)
+local okK, errK = pcall(T.handleKey, key)
+eq("key handler runs", okK and "ok" or tostring(errK), "ok")
+local copy = hs.eventtap.event.newKeyEvent({ "cmd" }, "v", true)
+local okV, errV = pcall(T.handleKey, copy)
+eq("Cmd+V handler runs", okV and "ok" or tostring(errV), "ok")
+
+o:stop()

@@ -22,14 +22,14 @@ It's a free [Hammerspoon](https://www.hammerspoon.org) Spoon. It runs on your Ma
 | `- item` / `1) item` / `- [ ] task` | `- Item` / `1) Item` / `- [ ] Task` |
 | `so i think i'm right` | `so I think I'm right` |
 | `THe end` | `The end` |
-| `pens, paper, etc. then` / `at 5 p.m. thanks` | `etc. Then` / `p.m. Thanks`: a common sentence start after these |
+| `pens, paper, etc. then` / `at 5 p.m. thanks` / `in the U.S. we` | `etc. Then` / `p.m. Thanks` / `U.S. We`: a common sentence start after these |
 | `ł`, `é`, `ü`, `я`, `ω` at a sentence start | `Ł`, `É`, `Ü`, `Я`, `Ω` |
 
 And what it leaves alone:
 
 | You type | It stays |
 |---|---|
-| `e.g. this` / `etc. and` / `at 5 p.m. at` / `Dr. smith` | lowercase after abbreviations |
+| `e.g. this` / `etc. and` / `the U.S. economy` / `Acme Inc. and` / `Dr. smith` | lowercase after abbreviations |
 | `wait... what` | lowercase after an ellipsis |
 | `3.5 apples` / `example.com` / `v1.2` | no space after the dot: not a sentence end |
 | `end. iPhone` / `end. iphone` / `end. ebay` / `end. npm` | `iPhone` / `iPhone` / `eBay` / `npm`: written as they should be |
@@ -57,7 +57,7 @@ If it capitalizes something you didn't want, press **Delete** right after it and
 
 ### Turning it off for a while
 
-For an interview, a coding test or a screen share, choose **Turn off for 1 hour** in the **Aa** menu, or bind the `pause` hotkey (below). It turns itself back on afterwards, even if Hammerspoon restarts in between.
+For an interview, a coding test or a screen share, choose **Turn off for 1 hour** or **Turn off for today** in the **Aa** menu, or bind the `pause` hotkey (below). It turns itself back on afterwards (at midnight for "today"), even if Hammerspoon restarts in between.
 
 Before it deletes a word to fix it, it checks with the app that the word is really there, so a fix can't remove the wrong text. On lines that look like code (`arr[i]`, `for i in`, `x = i`) words stay as typed.
 
@@ -107,7 +107,7 @@ To start it when you log in, turn on "Launch Hammerspoon at login" in Hammerspoo
 ## Using it
 
 - **Ctrl+Alt+Cmd+C** turns it on and off (if you bound the hotkey as above). The choice is remembered when Hammerspoon restarts. While it's off, it doesn't watch the keyboard at all.
-- The **Aa** item in the menu bar shows whether it's on (`Aa`) or off (`aa`). From there you can also **Turn off for 1 hour**, or **Turn off in <app>** for the app you're in. That choice is remembered.
+- The **Aa** item in the menu bar shows whether it's on (`Aa`) or off (`aa`). From there you can also **Turn off for 1 hour**, **Turn off for today**, or **Turn off in <app>** for the app you're in. That choice is remembered.
 
 ## Settings
 
@@ -202,7 +202,7 @@ brew install lua
 lua tests/run.lua
 ```
 
-Or with Hammerspoon's own Lua:
+Or with Hammerspoon's own Lua, which also runs a smoke test of `init.lua` against the real Hammerspoon APIs:
 
 ```bash
 hs -c 'dofile("'"$PWD"'/tests/run.lua")'

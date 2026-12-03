@@ -51,9 +51,11 @@ function C.read(ax, budget, opts)
   if cache and cache.el and ax.same and ax.same(cache.el, el) and cache.title == title then
     verdict = cache.verdict
   else
-    verdict = C.classify(ax, el, title, opts, get, late)
+    local unsure
+    verdict, unsure = C.classify(ax, el, title, opts, get, late)
     if verdict == "slow" then return nil, "slow" end
-    if cache then cache.el, cache.title, cache.verdict = el, title, verdict end
+    -- a missing role may be a hiccup: don't remember that answer
+    if cache and not unsure then cache.el, cache.title, cache.verdict = el, title, verdict end
   end
   if verdict ~= "ok" then return nil, verdict end
 
@@ -65,13 +67,20 @@ function C.read(ax, budget, opts)
 
   local loc = range.location
   if loc == 0 then
+    -- Check the length first: reading a long note's whole value just to see if it's empty is slow.
+    local total = get(el, "AXNumberOfCharacters")
+    if type(total) == "number" then
+      if total == 0 or selected >= total then return R.START, nil, selected end
+      if opts.trustStart then return R.START, nil, selected end
+      if total > C.READ_CHARS then return "", nil, selected end
+    end
     local value = get(el, "AXValue")
     if type(value) ~= "string" then
       if late() then return nil, "slow" end
       return "", nil, selected
     end
     if not value:match("%S") then return R.START, nil, selected end       -- empty field
-    local total = get(el, "AXNumberOfCharacters") or utf8.len(value) or #value
+    total = type(total) == "number" and total or utf8.len(value) or #value
     if selected >= total then return R.START, nil, selected end          -- everything selected
     -- Some apps report 0 wherever the cursor is. Trust it only right after a jump to the start.
     if opts.trustStart then return R.START, nil, selected end
@@ -143,7 +152,7 @@ function C.classify(ax, el, title, opts, get, late)
   if role == "AXTextField" or role == "AXComboBox" or role == "AXSearchField" then
     return "single-line field (" .. role .. ")"
   end
-  return "not a text field"
+  return "not a text field", role == nil
 end
 
 return C

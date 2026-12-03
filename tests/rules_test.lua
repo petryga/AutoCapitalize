@@ -23,7 +23,7 @@ local capitalize = {
   -- "no." ends a sentence ("No. 5" is followed by a digit, so it never matters)
   { "I said no. ", true }, { "No. ", true }, { "a fig. ", true },
   -- initialisms ending a sentence
-  { "in the U.S. ", true },
+  { "in the U.S. ", false },
 }
 
 local stayLower = {
@@ -188,3 +188,8 @@ eq("after ph.d.", sc("a Ph.D. "), false)
 eq("for i stays", R.wordEndFix("i", nil, " ", "for "), nil)
 eq("let i stays", R.wordEndFix("i", nil, " ", "so let "), nil)
 eq("so i still I", R.wordEndFix("i", nil, " ", "so "), "I")
+
+eq("isWordChar space", R.isWordChar(" "), false)
+eq("isWordChar a", R.isWordChar("a"), true)
+eq("isWordChar é", R.isWordChar("é"), true)
+eq("isWordChar dot", R.isWordChar("."), false)

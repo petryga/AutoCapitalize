@@ -78,7 +78,6 @@ typed("brackets", "end. (then)", "End. (Then)")
 typed("abbreviation", "see e.g. this", "See e.g. this")
 typed("ellipsis", "wait... no", "Wait... no")
 typed("I said no.", "i said no. then", "I said no. Then")
-typed("U.S.", "in the U.S. we", "In the U.S. We")
 typed("list items", "list\n- one\n- two\n1) three", "List\n- One\n- Two\n1) Three")
 typed("domain mid-sentence", "visit example.com now", "Visit example.com now")
 typed("decimal", "it is 3.5 kg", "It is 3.5 kg")
@@ -195,3 +194,10 @@ typed("next line is prose again", "x = 1;\nso i ", "X = 1;\nSo I ")
 
 typed("indented code line", "x\n    return y", "X\n    return y")
 typed("for i in range", "loop: for i in range ", "Loop: for i in range ")
+
+---------------------------------------------------------------------------
+-- Fifth review
+typed("U.S. then a starter", "in the U.S. we ", "In the U.S. We ")
+typed("U.S. mid-sentence", "the U.S. economy is", "The U.S. economy is")
+typed("undo a capital, then a digit ends it", "end. t\b5 ok. now", "End. 5 ok. Now")
+typed("mid-word letters untouched", "hello. wORLD", "Hello. WORLD")

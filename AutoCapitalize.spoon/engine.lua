@@ -136,16 +136,22 @@ function E:char(ch)
 
   self.lastAuto = false
   local upper = R.upperOf(ch)
-  if upper and self.suppress then
+  -- Mid-word (after a letter or digit) it's never a sentence start: skip the checks.
+  local midWord = self.buffer:find("[%w_]$") ~= nil
+  if not upper then
+    self.suppress = false   -- a digit or other non-letter: the undone capital is behind us
+  elseif self.suppress then
     self.suppress = false
-  elseif upper and R.shouldCapitalize(self.buffer, { abbreviations = self.opts.abbreviations,
+  elseif midWord then
+    -- nothing to do
+  elseif R.shouldCapitalize(self.buffer, { abbreviations = self.opts.abbreviations,
                                                      listItems = self.opts.listItems,
                                                      inCode = self:inCode() }) then
     self.pending = { typed = ch, cap = upper, text = upper }
     self.lastAuto = true
     self:append(upper)
     return { upper = upper }
-  elseif upper and not self:inCode()
+  elseif not self:inCode()
       and R.afterSentenceAbbreviation(self.buffer, self.opts.sentenceEndingAbbreviations) then
     self.candidate = { text = "" }
   end
