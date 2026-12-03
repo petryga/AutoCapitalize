@@ -253,16 +253,22 @@ local function log(...) obj.logger.d(...) end
 local function exposeText(app)
   if not app then return end
   local pid = app:pid()
-  if S.exposed[pid] then return end
-  local ok = pcall(function()
-    local ae = hs.axuielement.applicationElement(app)
-    ae:setTimeout(0.2)
-    ae:setAttributeValue("AXManualAccessibility", true)
-    if obj.chromeAccessibility and chromiumApps[app:bundleID() or ""] then
-      ae:setAttributeValue("AXEnhancedUserInterface", true)
+  local chromium = obj.chromeAccessibility and chromiumApps[app:bundleID() or ""]
+  local ok, ae = pcall(hs.axuielement.applicationElement, app)
+  if not ok or not ae then return end
+  ae:setTimeout(0.2)
+  if chromium then
+    -- Chrome can drop this setting (or ignore it while starting up), and the call reports an
+    -- error even when it works. Check the value each time instead of trusting the call.
+    if ae:attributeValue("AXEnhancedUserInterface") ~= true then
+      pcall(ae.setAttributeValue, ae, "AXEnhancedUserInterface", true)
     end
-  end)
-  if ok then S.exposed[pid] = true end
+    return
+  end
+  if S.exposed[pid] then return end
+  -- Electron apps: errors are returned, not raised; the setting sticks once accepted.
+  local done = pcall(ae.setAttributeValue, ae, "AXManualAccessibility", true)
+  if done then S.exposed[pid] = true end
 end
 
 local function timed(el, timeout) el:setTimeout(timeout) return el end
