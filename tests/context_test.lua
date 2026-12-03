@@ -261,3 +261,5 @@ do
 end
 -- Meet's title is "Meet - abc-defg-hij"
 eq("Meet title", C.titleHas("Meet - abc-defg-hij", "Meet"), true)
+eq("Meet call title", C.titleHas("Meet - abc-defg-hij", "Meet -"), true)
+eq("Meet the team is not Meet", C.titleHas("Meet the team", "Meet -"), false)

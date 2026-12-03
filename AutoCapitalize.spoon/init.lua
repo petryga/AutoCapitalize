@@ -55,7 +55,7 @@ obj.onlySites = {
 --- Variable
 --- If a browser won't say which page it's on, words in the window title that mean the page is
 --- on the list (whole words, any case).
-obj.onlyTitles = { "LinkedIn", "Google Meet", "Meet", "Wellfound", "Work at a Startup", "Notion",
+obj.onlyTitles = { "LinkedIn", "Google Meet", "Meet -", "Meet –", "Wellfound", "Work at a Startup", "Notion",
                    "Job Application for" }
 
 --- AutoCapitalize.excludedApps
@@ -189,6 +189,7 @@ local SETTINGS_DISABLED = "AutoCapitalize.disabledApps"
 local SETTINGS_ENABLED = "AutoCapitalize.enabled"
 local SETTINGS_RESUME = "AutoCapitalize.resumeAt"
 local SETTINGS_ADDED = "AutoCapitalize.addedApps"
+local SETTINGS_SITES = "AutoCapitalize.addedSites"
 -- Reading a field inside the key handler holds the key until the app answers, so it gets a
 -- tight budget. Background reads (after clicks, Return, app switches) can wait longer.
 local TAP_BUDGET = 0.1
@@ -272,9 +273,11 @@ local function exposeText(app)
     return
   end
   if S.exposed[pid] then return end
-  -- Electron apps: errors are returned, not raised; the setting sticks once accepted.
-  local done = pcall(ae.setAttributeValue, ae, "AXManualAccessibility", true)
-  if done then S.exposed[pid] = true end
+  -- Electron apps (Slack, Notion): errors come back as values, so read the setting back and
+  -- count it done only when it stuck. An app that's still starting up is asked again on the
+  -- next switch to it.
+  pcall(ae.setAttributeValue, ae, "AXManualAccessibility", true)
+  if ae:attributeValue("AXManualAccessibility") == true then S.exposed[pid] = true end
 end
 
 local function timed(el, timeout) el:setTimeout(timeout) return el end
@@ -313,16 +316,29 @@ local ax = {
   param = function(el, name, arg, timeout) return timed(el, timeout):parameterizedAttributeValue(name, arg) end,
 }
 
+--- onlySites plus the sites added from the menu.
+local function allSites()
+  if not sets.allSites then
+    local list = {}
+    for _, x in ipairs(obj.onlySites or {}) do list[#list + 1] = x end
+    for _, x in ipairs(hs.settings.get(SETTINGS_SITES) or {}) do list[#list + 1] = x end
+    sets.allSites = list
+  end
+  return sets.allSites
+end
+
+local function isBrowser(id) return chromiumApps[id] or (sets.browsers and sets.browsers[id]) end
+
 local function readContext(budget)
   local id = S.frontID or ""
   local prose = sets.prose and sets.prose[id]
   -- Window titles name the web page only in browsers. Elsewhere ("leetcode" as a Slack
   -- channel, "Miro" in an email subject) they'd switch it off by accident.
-  local browser = chromiumApps[id] or (sets.browsers and sets.browsers[id])
+  local browser = isBrowser(id)
   local only = browser and not obj.everywhere
   return Context.read(ax, budget, {
     excludedTitles = browser and obj.excludedTitles or nil, codeClasses = prose and {} or obj.codeClasses,
-    onlySites = only and obj.onlySites or nil, onlyTitles = only and obj.onlyTitles or nil,
+    onlySites = only and allSites() or nil, onlyTitles = only and obj.onlyTitles or nil,
     trustStart = S.trustStart, cache = S.fieldCache,
   })
 end
@@ -580,6 +596,30 @@ local function setAdded(bundleID, on)
   reset(0.1)
 end
 
+--- Sites added from the menu (allowlist mode), remembered across restarts. Stored as the host.
+local function setSite(host, on)
+  local list = {}
+  for _, h in ipairs(hs.settings.get(SETTINGS_SITES) or {}) do
+    if h ~= host then list[#list + 1] = h end
+  end
+  if on then list[#list + 1] = host end
+  hs.settings.set(SETTINGS_SITES, list)
+  sets.allSites = nil
+  S.fieldCache = {}
+  reset(0.1)
+end
+
+--- The host of the page in the front browser window, if the browser will say (menu only).
+local function currentHost()
+  local ok, host = pcall(function()
+    local el = ax.focusedElement(0.2)
+    local url = el and ax.pageURL(el, 0.3)
+    local h = url and url:lower():match("^https?://([^/?#]+)")
+    return h and h:gsub("^.*@", ""):gsub(":%d+$", ""):gsub("^www%.", "")
+  end)
+  return ok and host or nil
+end
+
 local function updateMenubar()
   if not obj._menubar then return end
   obj._menubar:setTitle(S.enabled and "Aa" or "aa")
@@ -613,6 +653,19 @@ local function menuItems()
       items[#items + 1] = { title = "Turn off in " .. app:name(), fn = function() setDisabled(id, true) end }
     end
   end
+  -- In a browser: turn it on or off for the site you're on
+  if id and not obj.everywhere and isBrowser(id) and S.enabled then
+    local host = currentHost()
+    if host then
+      local added = false
+      for _, h in ipairs(hs.settings.get(SETTINGS_SITES) or {}) do if h == host then added = true end end
+      if added then
+        items[#items + 1] = { title = "Turn off on " .. host, fn = function() setSite(host, false) end }
+      elseif not Context.siteMatches("https://" .. host .. "/", obj.onlySites) then
+        items[#items + 1] = { title = "Turn on for " .. host, fn = function() setSite(host, true) end }
+      end
+    end
+  end
   items[#items + 1] = { title = "-" }
   items[#items + 1] = { title = "AutoCapitalize " .. obj.version, disabled = true }
   return items
@@ -625,8 +678,11 @@ end
 function followFront()
   if not S.enabled then return end
   local on = not appExcluded(S.frontID)
-  for _, t in ipairs({ obj._keyTap, obj._mouseTap }) do
-    if on and not t:isEnabled() then t:start() elseif not on and t:isEnabled() then t:stop() end
+  for _, name in ipairs({ "_keyTap", "_mouseTap" }) do
+    local t = obj[name]
+    if t then
+      if on and not t:isEnabled() then t:start() elseif not on and t:isEnabled() then t:stop() end
+    end
   end
 end
 
@@ -662,6 +718,7 @@ function obj:start()
   sets.browsers = R.toSet(self.browsers or {})
   sets.onlyApps = R.toSet(self.onlyApps or {})
   sets.added = R.toSet(hs.settings.get(SETTINGS_ADDED) or {})
+  sets.allSites = nil
   S.engine = Engine.new({
     abbreviations = R.toSet(self.abbreviations, true),
     lowercaseWords = R.toCaseMap(self.lowercaseWords),
@@ -804,7 +861,7 @@ function obj:bindHotkeys(mapping)
 end
 
 -- For tests/init_smoke.lua only.
-obj._test = { reset = reset, prefetch = prefetch, handleKey = handleKey, appExcluded = appExcluded, usingIME = usingIME,
+obj._test = { reset = reset, prefetch = prefetch, menuItems = menuItems, handleKey = handleKey, appExcluded = appExcluded, usingIME = usingIME,
               state = S, readContext = readContext }
 
 return obj

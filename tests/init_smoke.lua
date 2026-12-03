@@ -60,4 +60,8 @@ eq("Ctrl+Tab handler runs", okT and "ok" or tostring(errT), "ok")
 T.reset(5) local t1 = o._prefetch
 T.reset(5) eq("one timer for repeated resets", o._prefetch, t1)
 
+-- the menu builds (it reads the front app and, in a browser, the page address)
+local okM, items = pcall(T.menuItems)
+eq("menu builds", okM and type(items) == "table" and "ok" or tostring(items), "ok")
+
 o:stop()

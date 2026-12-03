@@ -122,7 +122,7 @@ To start it when you log in, turn on "Launch Hammerspoon at login" in Hammerspoo
 ## Using it
 
 - **Ctrl+Alt+Cmd+C** turns it on and off (if you bound the hotkey as above). The choice is remembered when Hammerspoon restarts. While it's off, it doesn't watch the keyboard at all.
-- The **Aa** item in the menu bar shows whether it's on (`Aa`) or off (`aa`). From there you can also **Turn off for 1 hour**, **Turn off for today**, and **Turn on in <app>** or **Turn off in <app>** for the app you're in. That choice is remembered.
+- The **Aa** item in the menu bar shows whether it's on (`Aa`) or off (`aa`). From there you can also **Turn off for 1 hour**, **Turn off for today**, and **Turn on in <app>** or **Turn off in <app>** for the app you're in. In a browser it also offers **Turn on for <site>** for the page you're on (a company's careers page, say). These choices are remembered.
 
 ## Settings
 
