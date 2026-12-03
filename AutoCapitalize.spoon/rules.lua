@@ -17,7 +17,14 @@ R.closers = { '"', "'", ")", "]", "}", "”", "’", "»" }
 R.defaultAbbreviations = {
   "e.g.", "i.e.", "etc.", "vs.", "approx.", "a.m.", "p.m.", "cf.", "viz.",
   "mr.", "mrs.", "ms.", "dr.", "prof.", "jr.", "sr.", "st.",
-  "inc.", "ltd.", "dept.", "ph.d.", "u.s.", "u.k.",
+  "inc.", "ltd.", "dept.", "ph.d.", "u.s.", "u.k.", "corp.", "co.", "a.k.a.",
+  -- days and months
+  "mon.", "tue.", "tues.", "wed.", "thu.", "thur.", "thurs.", "fri.", "sat.", "sun.",
+  "jan.", "feb.", "mar.", "apr.", "jun.", "jul.", "aug.", "sep.", "sept.", "oct.", "nov.", "dec.",
+  -- citations and Latin
+  "et al.", "ca.", "esp.", "incl.", "vol.", "pp.",
+  -- titles and addresses
+  "gov.", "sen.", "gen.", "lt.", "sgt.", "capt.", "rev.", "mt.", "ave.", "blvd.", "rd.",
 }
 
 --- Abbreviations that often end a sentence too ("Bring pens, paper, etc. Then leave").
@@ -47,6 +54,7 @@ R.defaultLowercaseWords = {
 --- start of the word ("THz" is fine, but "THe" is still fixed).
 --- Plurals are always fine: "IDs", "PCs", "OSes".
 R.defaultDoubleCapsOK = {
+  "OS", "UI", "PC", "TV", "DB", "VM",
   "DJ", "VJ", "MC", "KB", "MB", "GB", "TB", "PB", "QA", "PR", "ID", "OK", "KO",
   "MHz", "GHz", "KHz", "THz", "OAuth", "XPath", "XQuery", "VMware", "QBasic",
 }
@@ -184,7 +192,7 @@ function R.shouldCapitalize(buf, opts)
 
   if opts.listItems ~= false then                   -- "- item", "* item", "1) item", "- [ ] item"
     local line = t:match("\n([^\n]*)$")
-    if line and #t < #s and (line:match("^[ \t]*[-%*%+>]$") or line:match("^[ \t]*•$")
+    if line and #t < #s and (line:match("^[ \t]*[-%*%+>]$") or line:match("^#+$") or line:match("^[ \t]*%a%)$") or line:match("^[ \t]*•$")
         or line:match("^[ \t]*[-%*%+][ \t]+%[[ xX]%]$") or line:match("^[ \t]*%d+[%.%)]$")) then
       return true
     end
@@ -262,7 +270,11 @@ function R.doubleCapsFix(word, okList)
   okList = okList or R.defaultDoubleCapsOK
   if not word:match("^%u%u%l+$") then return nil end
   local rest = word:sub(3)
-  if rest == "s" or rest == "es" then return nil end      -- plurals: "IDs", "OSes"
+  if rest == "s" then return nil end                      -- plurals: "IDs", "VMs"
+  local prefix = word:sub(1, 2)
+  if rest == "es" then                                    -- "OSes", but not "DOes" or "THes"
+    for _, ok in ipairs(okList) do if ok == prefix then return nil end end
+  end
   for _, ok in ipairs(okList) do
     -- two-letter entries allow only common endings: "DJing", "QAed", "GBps", not "IDea"
     if #ok == 2 and word:sub(1, 2) == ok and TWO_LETTER_ENDINGS[rest] then return nil end
@@ -299,6 +311,8 @@ function R.wordEndFix(word, auto, delimiter, before, opts)
     end
     local restored = auto.typed .. word:sub(#auto.cap + 1)
     if delimiter == "@" then return restored end           -- "john@..." is an email
+    -- "a) first", "i) first": a one-letter list marker at the start of a line keeps its case
+    if delimiter == ")" and utf8.len(word) == 1 and before:sub(-1) == R.START then return restored end
     if SCHEMES[lw] and SCHEMES[lw] == delimiter then return restored end  -- "https:", "www."
   end
   if opts.capitalizeI ~= false and word == "i" and I_TRIGGERS[delimiter] then
@@ -306,7 +320,8 @@ function R.wordEndFix(word, auto, delimiter, before, opts)
     local boundary = prev == R.START or prev == " " or prev == "\t" or prev == "(" or prev == '"'
                      or endsWith(before, "“") or endsWith(before, "‘")
     -- "(i, j)" and "(i)" are code or list markers, not the pronoun
-    local listy = prev == "(" and (delimiter == "," or delimiter == ")")
+    local listy = (prev == "(" and (delimiter == "," or delimiter == ")"))
+                  or (prev == R.START and delimiter == ")")      -- "i) first": a list marker
     -- "for i in", "let i =", "int i": a loop variable in a technical explanation
     local prevWord = before:match("(%a+)[ \t]+$")
     local codeWord = prevWord and CODE_WORDS[prevWord:lower()]

@@ -139,7 +139,13 @@ function E:char(ch)
   if self.pendingDot then
     local pd = self.pendingDot
     self.pendingDot = nil
-    if R.isWordChar(ch) and self.buffer:sub(-(#pd.word + 1)) == pd.word .. "." then
+    -- "E.g." is an abbreviation, not a domain: keep its capital
+    local start = (pd.word .. "." .. ch):lower()
+    local abbreviation = false
+    for abbr in pairs(self.opts.abbreviations or {}) do
+      if abbr:sub(1, #start) == start then abbreviation = true break end
+    end
+    if R.isWordChar(ch) and not abbreviation and self.buffer:sub(-(#pd.word + 1)) == pd.word .. "." then
       self.buffer = self.buffer:sub(1, -(#pd.word + 2)) .. pd.restored .. "."
       self:append(ch)
       self.lastAuto = false
@@ -158,7 +164,12 @@ function E:char(ch)
   self.lastAuto = false
   local upper = R.upperOf(ch)
   -- Mid-word (after a letter or digit) it's never a sentence start: skip the checks.
-  local midWord = self.buffer:sub(-1):match("[%w_]") ~= nil
+  local last = self.buffer:sub(-1)
+  local midWord = last:match("[%w_]") ~= nil
+  if not midWord and last:byte() and last:byte() >= 0x80 then   -- é, ł: check the whole letter
+    local i = utf8.offset(self.buffer, -1)
+    midWord = i ~= nil and R.isWordChar(self.buffer:sub(i))
+  end
   if not upper then
     self.suppress = false   -- a digit or other non-letter: the undone capital is behind us
   elseif self.suppress then
@@ -214,7 +225,10 @@ function E:delete()
     self.buffer = rest
     if gone == "`" then self.ticks = 1 - self.ticks end
     -- Deleting a line break joins two lines: ask the app again rather than guess.
-    if gone == "\n" or self.buffer == "" then self.buffer = nil end
+    -- So does an emoji: Delete removes a whole flag or 👩‍💻 sequence, we only know one piece.
+    local cp = gone ~= "" and utf8.codepoint(gone) or 0
+    local emoji = cp >= 0x1F000 or cp == 0x200D or cp == 0xFE0F or (cp >= 0x2600 and cp <= 0x27BF)
+    if gone == "\n" or emoji or self.buffer == "" then self.buffer = nil end
   else
     self.buffer = nil
   end

@@ -19,7 +19,7 @@ It's a free [Hammerspoon](https://www.hammerspoon.org) Spoon. It runs on your Ma
 | `done. next` / `really? yes` / `wow! ok` | `done. Next` / `really? Yes` / `wow! Ok` |
 | a new line | the first letter is a capital |
 | `said "hi." then` / `end. (then` | `said "hi." Then` / `end. (Then` |
-| `- item` / `1) item` / `- [ ] task` | `- Item` / `1) Item` / `- [ ] Task` |
+| `- item` / `1) item` / `- [ ] task` / `# title` | `- Item` / `1) Item` / `- [ ] Task` / `# Title` |
 | `so i think i'm right` | `so I think I'm right` |
 | `THe end` | `The end` |
 | `pens, paper, etc. then` / `at 5 p.m. thanks` | `etc. Then` / `p.m. Thanks`: a word that usually starts a sentence (after a.m., p.m., U.S. and U.K. only a few: thanks, please, however, also, see, next) |
@@ -29,7 +29,8 @@ And what it leaves alone:
 
 | You type | It stays |
 |---|---|
-| `e.g. this` / `etc. and` / `the U.S. economy` / `Acme Inc. and` / `Dr. smith` | lowercase after abbreviations |
+| `e.g. this` / `etc. and` / `the U.S. economy` / `Acme Inc. and` / `Dr. smith` / `Fri. at 5` / `Smith et al. found` | lowercase after abbreviations (titles, days, months, citations, addresses) |
+| `a) first` / `i) first` | the list marker stays lowercase; the item gets a capital |
 | `wait... what` | lowercase after an ellipsis |
 | `3.5 apples` / `example.com` / `v1.2` | no space after the dot: not a sentence end |
 | `end. iPhone` / `end. iphone` / `end. ebay` / `end. npm` | `iPhone` / `iPhone` / `eBay` / `npm`: written as they should be |

@@ -213,3 +213,17 @@ eq("code: brace", R.looksLikeCode("if x {"), true)
 eq("dialogue tag after ?", R.shouldCapitalize('"what?" '), false)
 eq("quote then period", R.shouldCapitalize('said "hi." '), true)
 eq("checkbox being filled", R.shouldCapitalize("\n- ["), false)
+
+---------------------------------------------------------------------------
+-- Tenth review
+for _, b in ipairs({ "See you Fri. ", "Born Jan. ", "Smith et al. ", "Acme Corp. ", "Main St. and 5th Ave. ", "a.k.a. " }) do
+  eq("no capital after " .. b, R.shouldCapitalize(b), false)
+end
+eq("called Al. still a sentence end", R.shouldCapitalize("I called Al. "), true)
+eq("DOes fixed", R.doubleCapsFix("DOes"), "Does")
+eq("THes fixed", R.doubleCapsFix("THes"), "Thes")
+eq("OSes kept", R.doubleCapsFix("OSes"), nil)
+eq("VMs kept", R.doubleCapsFix("VMs"), nil)
+eq("i) list marker stays", R.wordEndFix("i", nil, ")", "\n"), nil)
+eq("heading", R.shouldCapitalize("\n# "), true)
+eq("subheading", R.shouldCapitalize("\n## "), true)

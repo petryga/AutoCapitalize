@@ -175,7 +175,7 @@ do
   local a = e:char("w")
   eq("after deleting a selection, still a sentence start", a and a.upper, "W")
 end
-typed("combining accent deleted with its letter", "cafe\u{0301}\b\b. then", "Caf. Then")
+typed("combining accent deleted with its letter", "tope\u{0301}\b\b. then", "Top. Then")
 typed("etc. ends a sentence before a starter", "apples etc. then pears", "Apples etc. Then pears")
 typed("etc. mid-sentence", "apples etc. and pears", "Apples etc. and pears")
 typed("p.m. then thanks", "at 5 p.m. thanks ", "At 5 p.m. Thanks ")
@@ -216,3 +216,10 @@ typed("dialogue tag", '"what?" he said', '"What?" he said')
 typed("p.m. next stays", "meet at 3 p.m. next tuesday ", "Meet at 3 p.m. next tuesday ")
 -- a long code block: the opening fence is far back, but still seen
 typed("long code block", "x. now", "x. now", "\n```\n" .. string.rep("code line here\n", 40))
+
+typed("E.g. at a sentence start", "e.g. this", "E.g. this")
+typed("Example.com still restored", "example.com is", "example.com is")
+typed("roman list", "i) first", "i) First")
+typed("heading", "# title", "# Title")
+typed("delete an emoji: field read again", "ok 😀\b. then", "Ok . Then")
+typed("letter list", "a) first\nb) second", "a) First\nb) Second")

@@ -63,7 +63,7 @@ obj.onlyTitles = { "LinkedIn", "Google Meet", "Meet -", "Meet –", "Wellfound",
 --- Bundle IDs of apps to leave alone. An entry ending in "*" matches every ID that starts with it.
 obj.excludedApps = {
   -- Terminals
-  "com.apple.Terminal", "com.googlecode.iterm2", "dev.warp.Warp-Stable", "com.mitchellh.ghostty",
+  "com.apple.Terminal", "com.googlecode.iterm2", "com.termius-dmg.mac", "dev.warp.Warp-Stable", "com.mitchellh.ghostty",
   "net.kovidgoyal.kitty", "org.alacritty", "com.github.wez.wezterm", "co.zeit.hyper", "org.tabby",
   -- Code editors and IDEs
   "com.microsoft.VSCode", "com.microsoft.VSCodeInsiders", "com.vscodium", "com.todesktop.230313mzl4w4u92",
@@ -320,7 +320,10 @@ local ax = {
 local function allSites()
   if not sets.allSites then
     local list = {}
-    for _, x in ipairs(obj.onlySites or {}) do list[#list + 1] = x end
+    for _, x in ipairs(obj.onlySites or {}) do
+      -- "https://www.x.com/" is a common way to write "x.com": accept it
+      list[#list + 1] = x:gsub("^%a[%w+.-]*://", ""):gsub("^www%.", ""):gsub("/$", "")
+    end
     for _, x in ipairs(hs.settings.get(SETTINGS_SITES) or {}) do list[#list + 1] = x end
     sets.allSites = list
   end
@@ -539,7 +542,7 @@ local function handleKey(event)
   if not ch or ch == "" then return false end
   local okcp, cp = pcall(utf8.codepoint, ch)
   if okcp and cp and cp >= 0xF700 and cp <= 0xF8FF then reset(0.1) return false end  -- F-keys etc.
-  ch = R.normalize(ch)
+  if #ch > 1 then ch = R.normalize(ch) end   -- only non-ASCII can need it (nbsp, line separators)
 
   if E:needsContext() then
     -- The app watcher can lag behind Cmd+Tab: check which app is really in front.
@@ -691,6 +694,10 @@ local function startTaps()
   -- macOS switches an event tap off if it is ever too slow. Switch it back on.
   if obj._watchdog then obj._watchdog:stop() end
   obj._watchdog = hs.timer.doEvery(2, function()
+    -- the app watcher can miss a switch: check which app is really in front
+    local front = hs.application.frontmostApplication()
+    local id = front and front:bundleID()
+    if id ~= S.frontID then S.frontID = id reset() followFront() end
     if appExcluded(S.frontID) then return end
     if obj._keyTap and not obj._keyTap:isEnabled() then reset() obj._keyTap:start() end
     if obj._mouseTap and not obj._mouseTap:isEnabled() then obj._mouseTap:start() end
@@ -754,7 +761,10 @@ function obj:start()
   self._appWatcher = hs.application.watcher.new(function(_, kind, app)
     if kind == hs.application.watcher.activated then
       S.frontID = app and app:bundleID()
-      if not appExcluded(S.frontID) then exposeText(app) end   -- ask it to share its text (once)
+      -- ask it to share its text, just after this callback (a hung app mustn't hold us up here)
+      if not appExcluded(S.frontID) then
+        obj._expose = hs.timer.doAfter(0.05, function() obj._expose = nil exposeText(app) end)
+      end
       followFront()
       reset(0.2)
     elseif kind == hs.application.watcher.terminated and app then
@@ -787,10 +797,22 @@ end
 --- Method
 --- Stops watching the keyboard and removes the menu bar item.
 function obj:stop()
-  for _, name in ipairs({ "_keyTap", "_mouseTap", "_appWatcher", "_watchdog", "_prefetch", "_resume" }) do
+  for _, name in ipairs({ "_keyTap", "_mouseTap", "_appWatcher", "_watchdog", "_prefetch", "_resume", "_expose" }) do
     if self[name] then self[name]:stop() self[name] = nil end
   end
   if self._menubar then self._menubar:delete() self._menubar = nil end
+  -- Chrome's accessibility mode makes it build extra data for every page: switch it back off
+  -- (applicationsForBundleID: an exact lookup. hs.application.get would fall back to searching
+  -- every app's windows, and one hung app would freeze Hammerspoon.)
+  for id in pairs(chromiumApps) do
+    for _, app in ipairs(hs.application.applicationsForBundleID(id) or {}) do
+      pcall(function()
+        local ae = hs.axuielement.applicationElement(app)
+        ae:setTimeout(0.2)
+        ae:setAttributeValue("AXEnhancedUserInterface", false)
+      end)
+    end
+  end
   reset()
   return self
 end
