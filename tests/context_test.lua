@@ -185,3 +185,10 @@ do
   field.AXRole, field.AXValue, field.AXNumberOfCharacters = "AXTextArea", "", 0
   eq("role arrives: read works", C.read(axR, 0.1, o3), "\n")
 end
+
+-- titles match whole words, ignoring case
+eq("title: whole word", C.titleHas("Two Sum - LeetCode", "LeetCode"), true)
+eq("title: other case", C.titleHas("technical interview", "Interview"), true)
+eq("title: inside a word", C.titleHas("Karate class", "Karat"), false)
+eq("title: with a dot", C.titleHas("Board - draw.io", "draw.io"), true)
+eq("title: later match", C.titleHas("Karate and Karat test", "Karat"), true)

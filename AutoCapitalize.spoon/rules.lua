@@ -232,6 +232,8 @@ function R.upperOf(ch)
   return u and utf8.char(u) or nil
 end
 
+local TWO_LETTER_ENDINGS = { ing = true, ed = true, er = true, ers = true, ps = true, ["'s"] = true }
+
 --- "THe" -> "The" for a whole word; nil if the word is fine.
 function R.doubleCapsFix(word, okList)
   okList = okList or R.defaultDoubleCapsOK
@@ -239,7 +241,8 @@ function R.doubleCapsFix(word, okList)
   local rest = word:sub(3)
   if rest == "s" or rest == "es" then return nil end      -- plurals: "IDs", "OSes"
   for _, ok in ipairs(okList) do
-    if #ok == 2 and word:sub(1, 2) == ok then return nil end
+    -- two-letter entries allow only common endings: "DJing", "QAed", "GBps", not "IDea"
+    if #ok == 2 and word:sub(1, 2) == ok and TWO_LETTER_ENDINGS[rest] then return nil end
     if #ok > 2 and word:sub(1, #ok) == ok then return nil end
   end
   return word:sub(1, 1) .. word:sub(2):lower()

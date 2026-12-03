@@ -47,10 +47,10 @@ If it capitalizes something you didn't want, press **Delete** right after it and
 
 - **Terminals, code editors and IDEs:** Terminal, iTerm2, Warp, Ghostty, kitty, Alacritty, WezTerm, VS Code, Cursor, Windsurf, Zed, Xcode, all JetBrains IDEs, Sublime Text, Nova, BBEdit and more.
 - **API and database tools:** Postman, Insomnia, Bruno, Paw/RapidAPI, TablePlus, DBeaver, Sequel Ace, Postico, MongoDB Compass, Beekeeper Studio, pgAdmin, RedisInsight and more.
-- **Code editors inside web pages and apps** (Monaco, CodeMirror, Ace, xterm): the GitHub web editor, the DevTools console, CodePen, terminals in the browser.
+- **Code editors inside web pages and apps** (Monaco, CodeMirror, Ace, xterm): the GitHub web editor, the DevTools console, CodePen, terminals in the browser. Obsidian is the exception: its note editor is built on CodeMirror, so it stays on there (see `proseApps`).
 - **Indented lines:** a line that starts with spaces or a tab is most likely code, so its first letter stays as typed.
 - **Websites where capitals get in the way:** Google Docs, Sheets and Slides (Docs has its own setting), Colab, Jupyter, vscode.dev, github.dev, CodeSandbox, Replit, LeetCode, HackerRank, CoderPad, CodeSignal, NeetCode, Codewars, Exercism.
-- **Coding tests, interview tools and whiteboards:** Codility, HackerEarth, Coderbyte, TestDome, Karat, Woven, CodeInterview, StrataScratch, DataLemur, Qualified, interviewing.io, HireVue, Excalidraw, Miro, FigJam, draw.io.
+- **Coding tests, interview tools and whiteboards:** Codility, HackerEarth, Coderbyte, TestDome, Karat, Woven, CodeInterview, StrataScratch, DataLemur, interviewing.io, HireVue, Excalidraw, Miro, FigJam, draw.io.
 - **Single-line fields:** the browser address bar, Google search, search boxes, email and username fields. Only multi-line boxes (chats, notes, email bodies) are capitalized.
 - **Password fields:** macOS hides them from every app.
 - **Chinese, Japanese, Korean and other input methods.**
@@ -121,7 +121,7 @@ local ac = spoon.AutoCapitalize
 table.insert(ac.excludedApps, "com.example.MyEditor")
 table.insert(ac.excludedApps, "com.example.*")
 
--- Leave more browser tabs alone (any text in the window title)
+-- Leave more browser tabs alone (a whole word or phrase in the window title, any case)
 table.insert(ac.excludedTitles, "Overleaf")
 
 -- Words that start lowercase, written exactly like this at the start of a sentence
@@ -131,7 +131,10 @@ table.insert(ac.lowercaseWords, "iPadOS")
 table.insert(ac.abbreviations, "approx.")
 
 -- Acronyms that start with two capitals then lowercase
-table.insert(ac.doubleCapsOK, "VR")
+table.insert(ac.doubleCapsOK, "VR")   -- two letters: allows VRs, VRing, VRed; longer: any ending
+
+-- Apps where the code-editor check is skipped (their writing editor looks like code to it)
+table.insert(ac.proseApps, "com.example.NotesApp")
 
 -- Turn features off
 ac.capitalizeI = false        -- "i" -> "I"

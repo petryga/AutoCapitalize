@@ -122,11 +122,24 @@ function C.textBeforeCursor(ax, budget, n)
   return R.normalize(text)
 end
 
+--- Does the window title contain `entry` as a whole word, ignoring case?
+--- ("Two Sum - LeetCode" has "LeetCode"; "Karate class" doesn't have "Karat".)
+function C.titleHas(title, entry)
+  local t, e = title:lower(), entry:lower()
+  local from = 1
+  while true do
+    local s, f = t:find(e, from, true)
+    if not s then return false end
+    local before, after = t:sub(s - 1, s - 1), t:sub(f + 1, f + 1)
+    if not before:match("[%w_]") and not after:match("[%w_]") then return true end
+    from = s + 1
+  end
+end
+
 --- "ok", "slow", or the reason to leave this field alone.
 function C.classify(ax, el, title, opts, get, late)
-  local lowerTitle = title and title:lower()
   for _, t in ipairs(opts.excludedTitles or {}) do
-    if lowerTitle and lowerTitle:find(t:lower(), 1, true) then return "excluded title" end
+    if title and C.titleHas(title, t) then return "excluded title" end
   end
 
   local classes = get(el, "AXDOMClassList")

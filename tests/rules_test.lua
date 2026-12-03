@@ -193,3 +193,11 @@ eq("isWordChar space", R.isWordChar(" "), false)
 eq("isWordChar a", R.isWordChar("a"), true)
 eq("isWordChar é", R.isWordChar("é"), true)
 eq("isWordChar dot", R.isWordChar("."), false)
+
+-- two-letter acronyms allow only common endings
+eq("IDea fixed", R.doubleCapsFix("IDea"), "Idea")
+eq("PReview fixed", R.doubleCapsFix("PReview"), "Preview")
+eq("DJing kept", R.doubleCapsFix("DJing"), nil)
+eq("QAed kept", R.doubleCapsFix("QAed"), nil)
+eq("GBps kept", R.doubleCapsFix("GBps"), nil)
+eq("PRs kept", R.doubleCapsFix("PRs"), nil)

@@ -58,7 +58,7 @@ obj.excludedTitles = {
   "LeetCode", "HackerRank", "CoderPad", "CodeSignal", "NeetCode", "Codewars", "Exercism",
   -- Coding tests and interview tools
   "Codility", "HackerEarth", "Coderbyte", "TestDome", "Karat", "Woven", "CodeInterview",
-  "StrataScratch", "DataLemur", "Qualified", "interviewing.io", "HireVue",
+  "StrataScratch", "DataLemur", "interviewing.io", "HireVue",
   -- Whiteboards and diagrams
   "Excalidraw", "Miro", "FigJam", "draw.io",
 }
@@ -68,6 +68,12 @@ obj.excludedTitles = {
 --- CSS classes that mark a code editor inside a web page or Electron app.
 obj.codeClasses = { "inputarea", "monaco", "cm-content", "cm-editor", "CodeMirror", "ace_text-input",
                     "xterm" }
+
+--- AutoCapitalize.proseApps
+--- Variable
+--- Apps whose editor uses code-editor building blocks for normal writing (Obsidian uses
+--- CodeMirror). codeClasses aren't checked in them. Bundle IDs.
+obj.proseApps = { "md.obsidian" }
 
 --- AutoCapitalize.lowercaseWords
 --- Variable
@@ -143,7 +149,8 @@ local BACKGROUND_BUDGET = 0.3
 
 local props = hs.eventtap.event.properties
 local types = hs.eventtap.event.types
-local keys = hs.keycodes.map
+-- Hammerspoon replaces hs.keycodes.map when the keyboard layout changes: always look it up.
+local keys = setmetatable({}, { __index = function(_, k) return hs.keycodes.map[k] end })
 
 local chromiumApps = {
   ["com.google.Chrome"] = true, ["com.google.Chrome.beta"] = true, ["com.google.Chrome.canary"] = true,
@@ -157,13 +164,24 @@ local function keySet(names)
   return set
 end
 
-local moveKeys = keySet({ "left", "right", "up", "down", "escape", "home", "end", "pageup", "pagedown", "help" })
--- Plain Cmd shortcuts that change neither the text nor the focus: copy, save, bold, italic,
--- underline. With any other modifier (Cmd+Opt+I opens DevTools) or with Ctrl (Ctrl+B moves the
--- cursor) they count as a change.
-local harmlessShortcuts = keySet({ "c", "s", "b", "i", "u" })
--- Paste, cut, undo: slow apps can take a moment to apply them before we read the field.
-local slowShortcuts = keySet({ "v", "x", "z" })
+-- Key sets, rebuilt when the keyboard layout changes (see keySets()).
+local moveKeys, harmlessShortcuts, slowShortcuts, tabShortcuts
+local keySetsFor
+local function keySets()
+  if keySetsFor == hs.keycodes.map then return end
+  keySetsFor = hs.keycodes.map
+  moveKeys = keySet({ "left", "right", "up", "down", "escape", "home", "end", "pageup", "pagedown", "help" })
+  -- Plain Cmd shortcuts that change neither the text nor the focus: copy, save, bold, italic,
+  -- underline. With any other modifier (Cmd+Opt+I opens DevTools) or with Ctrl (Ctrl+B moves
+  -- the cursor) they count as a change.
+  harmlessShortcuts = keySet({ "c", "s", "b", "i", "u" })
+  -- Paste, cut, undo: slow apps can take a moment to apply them before we read the field.
+  slowShortcuts = keySet({ "v", "x", "z" })
+  -- Switching, opening or closing tabs: give the new tab time to appear before reading it.
+  tabShortcuts = keySet({ "tab", "1", "2", "3", "4", "5", "6", "7", "8", "9", "[", "]", "t", "w",
+                          "pageup", "pagedown", "left", "right" })
+end
+keySets()
 
 local S = {
   enabled = true,
@@ -223,8 +241,9 @@ local ax = {
 }
 
 local function readContext(budget)
+  local prose = sets.prose and sets.prose[S.frontID or ""]
   return Context.read(ax, budget, {
-    excludedTitles = obj.excludedTitles, codeClasses = obj.codeClasses,
+    excludedTitles = obj.excludedTitles, codeClasses = prose and {} or obj.codeClasses,
     trustStart = S.trustStart, cache = S.fieldCache,
   })
 end
@@ -238,6 +257,8 @@ end
 --- With `waitForPause`, keys pass through untouched until the read has happened (used when the
 --- app is slow, so the read is sure to include everything typed meanwhile).
 local appExcluded, usingIME, prefetch   -- defined below; reset needs them
+-- Reasons that won't change until the focus or the title does (others may be a hiccup).
+local DEFINITE = { ["code editor"] = true, ["excluded title"] = true }
 
 local function reset(delay, waitForPause, trustStart)
   if S.engine then S.engine:reset() end
@@ -245,13 +266,16 @@ local function reset(delay, waitForPause, trustStart)
   S.waiting = waitForPause and true or false
   S.trustStart = trustStart and true or false
   S.imeCheckedAt = 0
-  if obj._prefetch then obj._prefetch:stop() obj._prefetch = nil end
   if delay and S.enabled then
-    local gen = S.generation
-    obj._prefetch = hs.timer.doAfter(delay, function()
-      obj._prefetch = nil
-      prefetch(gen)
-    end)
+    -- one timer, restarted on every call: a held arrow key doesn't make a timer per repeat
+    S.prefetchGen = S.generation
+    if not obj._prefetch then
+      obj._prefetch = hs.timer.delayed.new(delay, function() prefetch(S.prefetchGen) end)
+    end
+    obj._prefetch:setDelay(delay)
+    obj._prefetch:start()
+  elseif obj._prefetch then
+    obj._prefetch:stop()
   end
 end
 
@@ -267,6 +291,8 @@ function prefetch(gen)
   elseif S.waiting and not (ok and why == "slow") then
     S.engine:setContext(nil)   -- not a field we handle: stay off until the next reset
     S.waiting = false
+  elseif ok and DEFINITE[why] or (ok and type(why) == "string" and why:find("^single%-line")) then
+    S.engine:setContext(nil)   -- a field we never handle: the first key needn't ask again
   end
   -- Otherwise keep only a good answer: the next key asks again (or, when waiting,
   -- the next pause does).
@@ -361,14 +387,21 @@ local function handleKey(event)
   local E = S.engine
   local flags = event:getFlags()
   local code = event:getKeyCode()
+  keySets()
 
   -- Cmd/Ctrl shortcuts: paste, undo, select all, find, new tab... may change the text or the
   -- focus, so read the field again. Copy, save and text styles don't.
   if flags.cmd or flags.ctrl then
-    if flags.cmd and (code == keys["up"] or code == keys["home"]) then
+    if code == keys["return"] or code == keys["padenter"] then
+      -- Cmd+Return / Ctrl+Return often sends a message: finish the last word first
+      local swallowed = not S.waiting and perform(E:lineKey("\n"), event, flags)
+      reset(0.3)
+      return swallowed
+    elseif flags.cmd and (code == keys["up"] or code == keys["home"]) then
       reset(0.1, false, true)   -- jumped to the start of the field: a position of 0 is real
     elseif not (harmlessShortcuts[code] and flags.cmd and not (flags.ctrl or flags.alt or flags.shift)) then
-      reset(slowShortcuts[code] and 0.25 or 0.1)   -- give a paste or undo time to land
+      -- give a paste, an undo or a new tab time to land before reading the field
+      reset((slowShortcuts[code] or tabShortcuts[code]) and 0.3 or 0.1)
     end
     return false
   end
@@ -497,6 +530,7 @@ function obj:start()
     else sets.apps[id] = true end
   end
   sets.disabled = R.toSet(disabledList())
+  sets.prose = R.toSet(self.proseApps or {})
   S.engine = Engine.new({
     abbreviations = R.toSet(self.abbreviations, true),
     lowercaseWords = R.toCaseMap(self.lowercaseWords),

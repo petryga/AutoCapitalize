@@ -38,4 +38,14 @@ local copy = hs.eventtap.event.newKeyEvent({ "cmd" }, "v", true)
 local okV, errV = pcall(T.handleKey, copy)
 eq("Cmd+V handler runs", okV and "ok" or tostring(errV), "ok")
 
+local send = hs.eventtap.event.newKeyEvent({ "cmd" }, "return", true)
+local okR, errR = pcall(T.handleKey, send)
+eq("Cmd+Return handler runs", okR and "ok" or tostring(errR), "ok")
+local tab = hs.eventtap.event.newKeyEvent({ "ctrl" }, "tab", true)
+local okT, errT = pcall(T.handleKey, tab)
+eq("Ctrl+Tab handler runs", okT and "ok" or tostring(errT), "ok")
+-- reset reuses one timer
+T.reset(5) local t1 = o._prefetch
+T.reset(5) eq("one timer for repeated resets", o._prefetch, t1)
+
 o:stop()
