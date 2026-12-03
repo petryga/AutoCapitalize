@@ -20,6 +20,10 @@ local capitalize = {
   { "\n> ", true }, { "\n- [ ] ", true }, { "\n- [x] ", true }, { "\n1) ", true }, { "\n12. ", true },
   -- numbered sentence ends still work
   { "I have 3. ", true },
+  -- "no." ends a sentence ("No. 5" is followed by a digit, so it never matters)
+  { "I said no. ", true }, { "No. ", true }, { "a fig. ", true },
+  -- initialisms ending a sentence
+  { "in the U.S. ", true },
 }
 
 local stayLower = {
@@ -27,7 +31,7 @@ local stayLower = {
   { "3.5 ", false }, { "example.com ", false }, { "v1.2 ", false },
   { "wait... ", false }, { "wait.. ", false },                               -- ellipsis
   { "e.g. ", false }, { "(e.g. ", false }, { "see i.e. ", false }, { "at 5 p.m. ", false },
-  { "and etc. ", false }, { "Dr. ", false }, { "No. ", false }, { "ask Prof. ", false },
+  { "and etc. ", false }, { "Dr. ", false }, { "ask Prof. ", false },
   { "Really?\t", false }, { "end.\t", false },                               -- Tab is not a space
   { "a - ", false }, { "\n-", false }, { "x * ", false },                    -- not list items
   { "use `foo. ", false }, { "run `a.b ", false },                           -- inside inline code
@@ -50,28 +54,25 @@ eq("custom abbreviation", R.shouldCapitalize("see Abb. ", { abbreviations = R.to
 local letters = {
   { "a", "A" }, { "z", "Z" }, { "é", "É" }, { "ü", "Ü" }, { "ñ", "Ñ" }, { "ø", "Ø" },
   { "ą", "Ą" }, { "ł", "Ł" }, { "ś", "Ś" }, { "ż", "Ż" }, { "ź", "Ź" }, { "ń", "Ń" },
-  { "я", "Я" }, { "ё", "Ё" }, { "α", "Α" }, { "ω", "Ω" },
+  { "я", "Я" }, { "ё", "Ё" }, { "α", "Α" }, { "ω", "Ω" }, { "ÿ", "Ÿ" }, { "ά", "Ά" }, { "ώ", "Ώ" },
+  { "ß", nil },
   { "A", nil }, { "1", nil }, { " ", nil }, { ".", nil }, { "÷", nil }, { "Ł", nil }, { "😀", nil },
 }
 for _, c in ipairs(letters) do eq("upperOf " .. c[1], R.upperOf(c[1]), c[2]) end
 
 ---------------------------------------------------------------------------
--- doubleCapsFix: "THe" -> "The"
+-- doubleCapsFix: a whole word, "THe" -> "The"
 
 local doubleCaps = {
-  { "TH", "e", "h" }, { " WH", "e", "h" }, { "\nAN", "d", "n" }, { "IT", "a", "t" },
-  { "ID", "s", nil }, { "PC", "s", nil }, { "TV", "s", nil },          -- plurals
-  { "DJ", "i", nil }, { "MC", "e", nil }, { "GB", "p", nil }, { "MB", "p", nil },  -- DJing, MCed, GBps
-  { "MH", "z", nil }, { "GH", "z", nil },                               -- MHz, GHz
-  { "TH", "z", nil },                                                   -- THz (but "THe" is fixed)
-  { "AA", "A", nil }, { "AAA", "s", nil }, { "AAA", "b", nil },        -- three capitals: an acronym
-  { "USA", "s", nil }, { "A", "b", nil }, { "Th", "e", nil },
-  { "x2TH", "e", nil },                                                 -- part of a longer token
-  { "TH", "E", nil }, { "TH", "1", nil },                               -- not a lowercase letter
+  { "THe", "The" }, { "WHen", "When" }, { "ANd", "And" }, { "ITalian", "Italian" },
+  { "IDs", nil }, { "PCs", nil }, { "UIs", nil }, { "OSes", nil },     -- plurals
+  { "DJing", nil }, { "MCed", nil }, { "GBps", nil }, { "MBps", nil },  -- 2-letter acronyms
+  { "MHz", nil }, { "GHz", nil }, { "THz", nil },                       -- longer entries
+  { "AAA", nil }, { "AAAs", nil }, { "IDEs", nil }, { "USA", nil },     -- 3+ capitals
+  { "The", nil }, { "A", nil }, { "TH", nil }, { "iPhone", nil }, { "THE1", nil },
 }
-for _, c in ipairs(doubleCaps) do
-  eq("doubleCaps " .. c[1] .. "+" .. c[2], R.doubleCapsFix(c[1], c[2]), c[3])
-end
+for _, c in ipairs(doubleCaps) do eq("doubleCaps " .. c[1], R.doubleCapsFix(c[1]), c[2]) end
+eq("doubleCaps custom OK", R.doubleCapsFix("VRing", { "VR" }), nil)
 
 ---------------------------------------------------------------------------
 -- wordEndFix: rewrite a word when it ends
@@ -79,10 +80,15 @@ end
 local auto = function(typed) return { typed = typed, cap = R.upperOf(typed) } end
 
 -- words that stay lowercase (we capitalized them, then saw the whole word)
-eq("iphone restored", R.wordEndFix("Iphone", auto("i"), " ", "\n"), "iphone")
-eq("ios restored", R.wordEndFix("Ios", auto("i"), " ", "\n"), "ios")
-eq("ebay restored", R.wordEndFix("Ebay", auto("e"), ",", "\n"), "ebay")
+eq("iphone -> iPhone", R.wordEndFix("Iphone", auto("i"), " ", "\n"), "iPhone")
+eq("IPhone -> iPhone", R.wordEndFix("IPhone", auto("i"), " ", "\n"), "iPhone")
+eq("ios -> iOS", R.wordEndFix("Ios", auto("i"), " ", "\n"), "iOS")
+eq("ebay -> eBay", R.wordEndFix("Ebay", auto("e"), ",", "\n"), "eBay")
 eq("npm restored", R.wordEndFix("Npm", auto("n"), " ", "\n"), "npm")
+eq("THe after our capital kept", R.wordEndFix("THe", auto("t"), " ", "\n"), nil)
+eq("THe typed by you fixed", R.wordEndFix("THe", nil, " ", "so "), "The")
+eq("double caps off", R.wordEndFix("THe", nil, " ", "so ", { fixDoubleCapitals = false }), nil)
+eq("double caps in code", R.wordEndFix("THe", nil, " ", "`x "), nil)
 eq("ordinary word kept", R.wordEndFix("Hello", auto("h"), " ", "\n"), nil)
 eq("not ours: kept", R.wordEndFix("Iphone", nil, " ", "\n"), nil)
 
@@ -107,7 +113,9 @@ eq("hi untouched", R.wordEndFix("hi", nil, " ", "say "), nil)
 eq("i in inline code", R.wordEndFix("i", nil, " ", "for `"), nil)
 eq("i in code after space", R.wordEndFix("i", nil, " ", "`for "), nil)
 eq("capitalizeI off", R.wordEndFix("i", nil, " ", "so ", { capitalizeI = false }), nil)
-eq("custom lowercase word", R.wordEndFix("Foo", auto("f"), " ", "\n", { lowercaseWords = R.toSet({ "fOO" }, true) }), "foo")
+eq("custom lowercase word", R.wordEndFix("Foo", auto("f"), " ", "\n", { lowercaseWords = R.toCaseMap({ "fOO" }) }), "fOO")
+eq("i then Return", R.wordEndFix("i", nil, "\n", "ok "), "I")
+eq("i then Tab", R.wordEndFix("i", nil, "\t", "ok "), "I")
 
 ---------------------------------------------------------------------------
 -- helpers
@@ -119,6 +127,19 @@ eq("isWordChar space", R.isWordChar(" "), false)
 eq("isWordChar .", R.isWordChar("."), false)
 eq("isWordChar ’", R.isWordChar("’"), false)
 eq("isWordChar nbsp", R.isWordChar("\u{00A0}"), false)
+eq("isWordChar _", R.isWordChar("_"), true)
+eq("isWordChar “", R.isWordChar("“"), false)
+eq("isWordChar —", R.isWordChar("—"), false)
+eq("isWordChar …", R.isWordChar("…"), false)
+eq("isWordChar 😀", R.isWordChar("😀"), false)
+eq("isWordChar ж", R.isWordChar("ж"), true)
+
+local w, b = R.lastWord("said “John")
+eq("lastWord after curly quote", w, "John") eq("lastWord before", b, "said “")
+w = R.lastWord("a—Bob") eq("lastWord after dash", w, "Bob")
+w = R.lastWord("my_var") eq("lastWord with underscore", w, "my_var")
+w = R.lastWord("end. ") eq("lastWord empty", w, "")
+w = R.lastWord("Zażółć") eq("lastWord accents", w, "Zażółć")
 
 eq("normalize CRLF", R.normalize("a\r\nb\rc"), "a\nb\nc")
 eq("normalize nbsp", R.normalize("a\u{00A0}b"), "a b")

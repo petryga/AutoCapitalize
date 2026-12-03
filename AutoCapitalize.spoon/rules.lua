@@ -12,12 +12,15 @@ R.openers = { '"', "'", "(", "[", "{", "“", "‘", "«", "„", "¿", "¡" }
 R.closers = { '"', "'", ")", "]", "}", "”", "’", "»" }
 
 --- Words that end with a dot but don't end a sentence (lowercase).
+--- Not "no." or "fig.": they end sentences ("I said no.") and before a number ("No. 5")
+--- the next character isn't a letter anyway.
 R.defaultAbbreviations = {
   "e.g.", "i.e.", "etc.", "vs.", "approx.", "a.m.", "p.m.", "cf.", "viz.",
-  "mr.", "mrs.", "ms.", "dr.", "prof.", "jr.", "sr.", "st.", "no.", "fig.",
+  "mr.", "mrs.", "ms.", "dr.", "prof.", "jr.", "sr.", "st.",
 }
 
---- Words that keep a lowercase first letter even at the start of a sentence.
+--- Words with a lowercase first letter. At the start of a sentence they're written exactly
+--- like this, whatever capitals you typed after the first letter ("iphone" -> "iPhone").
 R.defaultLowercaseWords = {
   "iPhone", "iPad", "iPod", "iOS", "iPadOS", "iCloud", "iMac", "iMessage", "iTerm", "iTunes",
   "macOS", "watchOS", "tvOS", "visionOS", "eBay", "jQuery", "npm", "pnpm", "eSIM",
@@ -25,8 +28,8 @@ R.defaultLowercaseWords = {
 
 --- Two capitals then lowercase is a typo ("THe"), except for these.
 --- A 2-letter entry allows any ending ("DJing", "MCed", "GBps"); a longer entry must match the
---- start of the word exactly ("THz" is fine, but "THe" is still fixed).
---- A lowercase "s" after two capitals is always fine ("IDs", "PCs", "TVs").
+--- start of the word ("THz" is fine, but "THe" is still fixed).
+--- Plurals are always fine: "IDs", "PCs", "OSes".
 R.defaultDoubleCapsOK = {
   "DJ", "VJ", "MC", "KB", "MB", "GB", "TB", "PB", "QA", "PR", "ID", "OK", "KO",
   "MHz", "GHz", "KHz", "THz",
@@ -37,7 +40,8 @@ local SCHEMES = { http = ":", https = ":", ftp = ":", mailto = ":", www = "." }
 
 --- Keys after a lone "i" that make it "I". Not "." so that "i.e." stays.
 local I_TRIGGERS = { [" "] = true, [","] = true, ["'"] = true, ["’"] = true, ["!"] = true,
-                     ["?"] = true, [";"] = true, [":"] = true, [")"] = true }
+                     ["?"] = true, [";"] = true, [":"] = true, [")"] = true,
+                     ["\n"] = true, ["\t"] = true }
 
 ---------------------------------------------------------------------------
 -- Helpers
@@ -62,16 +66,37 @@ function R.toSet(list, lower)
   return set
 end
 
+--- Turn a list of words into a map from lowercase to the word as written.
+function R.toCaseMap(list)
+  local map = {}
+  for _, w in ipairs(list or {}) do map[w:lower()] = w end
+  return map
+end
+
 --- Normalize text read from an app: line separators to "\n", non-breaking spaces to spaces.
 function R.normalize(text)
   return (text:gsub("\r\n?", "\n"):gsub("\u{2028}", "\n"):gsub("\u{2029}", "\n"):gsub(NBSP, " "))
 end
 
---- Is this a character that belongs inside a word? (letters, digits, _, and any non-ASCII letter)
+--- Is this one character part of a word? Letters (ASCII, Latin, Greek, Cyrillic), digits and "_".
+--- Everything else (spaces, punctuation, curly quotes, dashes, "…", emoji) ends a word.
 function R.isWordChar(ch)
   if ch:match("^[%w_]$") then return true end
-  return #ch > 1 and ch ~= NBSP and ch ~= "“" and ch ~= "”" and ch ~= "‘" and ch ~= "’"
-     and ch ~= "«" and ch ~= "»" and ch ~= "„" and ch ~= "…" and ch ~= "¿" and ch ~= "¡"
+  local ok, len = pcall(utf8.len, ch)
+  if not ok or len ~= 1 then return false end
+  local cp = utf8.codepoint(ch)
+  return (cp >= 0xC0 and cp <= 0x24F and cp ~= 0xD7 and cp ~= 0xF7)   -- Latin letters
+      or (cp >= 0x370 and cp <= 0x3FF and cp ~= 0x37E and cp ~= 0x387) -- Greek
+      or (cp >= 0x400 and cp <= 0x4FF)                                 -- Cyrillic
+end
+
+--- Split text into its last word and the text before it, using isWordChar.
+function R.lastWord(buf)
+  local chars = {}
+  for _, c in utf8.codes(buf) do chars[#chars + 1] = utf8.char(c) end
+  local i = #chars
+  while i >= 1 and R.isWordChar(chars[i]) do i = i - 1 end
+  return table.concat(chars, "", i + 1), table.concat(chars, "", 1, i)
 end
 
 --- Is the cursor inside `inline code` on the current line? (odd number of backticks)
@@ -124,6 +149,9 @@ end
 ---------------------------------------------------------------------------
 -- Letters
 
+local GREEK_TONOS = { [0x3AC] = 0x386, [0x3AD] = 0x388, [0x3AE] = 0x389, [0x3AF] = 0x38A,
+                      [0x3CC] = 0x38C, [0x3CD] = 0x38E, [0x3CE] = 0x38F }
+
 --- Uppercase one lowercase letter (ASCII, accented Latin, Greek, Cyrillic). nil if not one.
 function R.upperOf(ch)
   if ch:match("^%l$") then return ch:upper() end
@@ -132,10 +160,12 @@ function R.upperOf(ch)
   local cp = utf8.codepoint(ch)
   local u
   if cp >= 0xE0 and cp <= 0xFE and cp ~= 0xF7 then u = cp - 32                      -- à..þ
+  elseif cp == 0xFF then u = 0x178                                                  -- ÿ
   elseif (cp >= 0x100 and cp <= 0x137) or (cp >= 0x14A and cp <= 0x177) then        -- ā ą ć ę ś
     if cp % 2 == 1 then u = cp - 1 end
   elseif (cp >= 0x139 and cp <= 0x148) or (cp >= 0x179 and cp <= 0x17E) then       -- ł ń ż ź
     if cp % 2 == 0 then u = cp - 1 end
+  elseif GREEK_TONOS[cp] then u = GREEK_TONOS[cp]                                   -- ά έ ή ί ό ύ ώ
   elseif cp >= 0x3B1 and cp <= 0x3C9 and cp ~= 0x3C2 then u = cp - 32               -- Greek
   elseif cp >= 0x430 and cp <= 0x44F then u = cp - 32                               -- Cyrillic
   elseif cp >= 0x450 and cp <= 0x45F then u = cp - 80
@@ -143,36 +173,41 @@ function R.upperOf(ch)
   return u and utf8.char(u) or nil
 end
 
---- "THe" -> "The": if typing `ch` after two capitals is a typo, return the lowercase
---- second capital to put back; otherwise nil.
-function R.doubleCapsFix(buf, ch, okSet)
-  okSet = okSet or R.toSet(R.defaultDoubleCapsOK)
-  if not ch:match("^%l$") or ch == "s" then return nil end
-  local word = buf:match("(%a+)$")
-  if not word or #word ~= 2 or not word:match("^%u%u$") then return nil end
-  if buf:sub(1, -3):match("[%w_]$") then return nil end   -- part of a longer token ("x2TH")
-  if okSet[word] or okSet[word .. ch] then return nil end
-  return word:sub(2, 2):lower()
+--- "THe" -> "The" for a whole word; nil if the word is fine.
+function R.doubleCapsFix(word, okList)
+  okList = okList or R.defaultDoubleCapsOK
+  if not word:match("^%u%u%l+$") then return nil end
+  local rest = word:sub(3)
+  if rest == "s" or rest == "es" then return nil end      -- plurals: "IDs", "OSes"
+  for _, ok in ipairs(okList) do
+    if #ok == 2 and word:sub(1, 2) == ok then return nil end
+    if #ok > 2 and word:sub(1, #ok) == ok then return nil end
+  end
+  return word:sub(1, 1) .. word:sub(2):lower()
 end
 
 ---------------------------------------------------------------------------
 -- Word ends
 
 --- When a word ends (delimiter typed), should it be rewritten?
----   word        the word as it is now (e.g. "Iphone")
+---   word        the word as it is now (e.g. "IPhone")
 ---   auto        nil, or { typed = "i", cap = "I" } if we capitalized its first letter
----   delimiter   the character that ended it (" ", "@", ":", ...)
+---   delimiter   the character that ended it (" ", "@", ":", "\n", ...)
 ---   before      the text before the word
----   opts        { lowercaseWords = set (lowercase keys), capitalizeI = bool }
+---   opts        { lowercaseWords = map from toCaseMap, capitalizeI = bool,
+---                 fixDoubleCapitals = bool, doubleCapsOK = list }
 --- Returns the replacement word, or nil.
 function R.wordEndFix(word, auto, delimiter, before, opts)
   opts = opts or {}
+  if word == "" then return nil end
   if auto then
-    local restored = auto.typed .. word:sub(#auto.cap + 1)
     local lw = word:lower()
-    local lowercaseWords = opts.lowercaseWords or R.toSet(R.defaultLowercaseWords, true)
-    if lowercaseWords[lw] then return restored end           -- "iphone" stays "iphone"
-    if delimiter == "@" then return restored end             -- "john@..." is an email
+    local lowercaseWords = opts.lowercaseWords or R.toCaseMap(R.defaultLowercaseWords)
+    if lowercaseWords[lw] then                             -- "iphone"/"IPhone" -> "iPhone"
+      return lowercaseWords[lw] ~= word and lowercaseWords[lw] or nil
+    end
+    local restored = auto.typed .. word:sub(#auto.cap + 1)
+    if delimiter == "@" then return restored end           -- "john@..." is an email
     if SCHEMES[lw] and SCHEMES[lw] == delimiter then return restored end  -- "https:", "www."
   end
   if opts.capitalizeI ~= false and word == "i" and I_TRIGGERS[delimiter] then
@@ -180,6 +215,11 @@ function R.wordEndFix(word, auto, delimiter, before, opts)
     local boundary = prev == R.START or prev == " " or prev == "\t" or prev == "(" or prev == '"'
                      or endsWith(before, "“") or endsWith(before, "‘")
     if boundary and not R.insideInlineCode(before) then return "I" end
+  end
+  -- "THe" -> "The". Not when we added the first capital: then a capital second letter was
+  -- typed on purpose ("iPhone"-style names).
+  if opts.fixDoubleCapitals ~= false and not auto and not R.insideInlineCode(before) then
+    return R.doubleCapsFix(word, opts.doubleCapsOK)
   end
   return nil
 end

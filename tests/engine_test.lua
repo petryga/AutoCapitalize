@@ -1,0 +1,148 @@
+-- Typing whole sentences through the engine, the way init.lua does with a real app.
+local R = require("rules")
+local Engine = require("engine")
+local eq = test.eq
+
+local function newEngine(opts)
+  opts = opts or {}
+  return Engine.new({
+    abbreviations = R.toSet(R.defaultAbbreviations, true),
+    lowercaseWords = R.toCaseMap(R.defaultLowercaseWords),
+    doubleCapsOK = R.defaultDoubleCapsOK,
+    capitalizeI = opts.capitalizeI, fixDoubleCapitals = opts.fixDoubleCapitals, listItems = opts.listItems,
+  })
+end
+
+-- Remove the last n characters of s.
+local function dropChars(s, n)
+  for _ = 1, n do
+    local i = utf8.offset(s, -1)
+    s = s:sub(1, i - 1)
+  end
+  return s
+end
+
+--- Type `keys` into an empty box and return what the box shows.
+--- In `keys`: "\n" is Return, "\t" is Tab, "\b" is Delete. Everything else is typed as is.
+--- `context` is what the app reports before the cursor at the start ("\n" = empty box).
+local function typeInto(keys, context, opts)
+  local e = newEngine(opts)
+  local box = ""
+  local problems = {}
+
+  local function apply(action, ch)
+    if not action then box = box .. ch return end
+    if action.upper then box = box .. action.upper return end
+    -- a rewrite: the text it deletes must really be there
+    if box:sub(-#action.old) ~= action.old then
+      problems[#problems + 1] = "tried to replace " .. string.format("%q", action.old) .. " in " .. string.format("%q", box)
+    end
+    box = dropChars(box, utf8.len(action.old)) .. action.new .. ch
+  end
+
+  for _, c in utf8.codes(keys) do
+    local ch = utf8.char(c)
+    if ch == "\n" or ch == "\t" then
+      apply(e:lineKey(ch), ch)
+      -- after Return/Tab the Spoon asks the app what's before the cursor
+      local line = box:match("[^\n]*$")
+      e:setContext(line == "" and "\n" or nil)
+      if line ~= "" then e:reset() e:setContext(R.START .. box) end
+    elseif ch == "\b" then
+      e:delete()
+      box = dropChars(box, 1)
+      if e:needsContext() then e:setContext(R.START .. box) end
+    else
+      if e:needsContext() then e:setContext(context or R.START) end
+      apply(e:char(ch), ch)
+    end
+  end
+  return box, table.concat(problems, "; ")
+end
+
+local function typed(name, keys, want, context, opts)
+  local got, problems = typeInto(keys, context, opts)
+  eq(name, got, want)
+  if problems ~= "" then eq(name .. " (rewrites)", problems, "") end
+end
+
+---------------------------------------------------------------------------
+-- Sentences
+
+typed("first letter", "hello", "Hello")
+typed("after a period", "hello. world", "Hello. World")
+typed("after ? and !", "really? yes! ok", "Really? Yes! Ok")
+typed("new line", "one\ntwo", "One\nTwo")
+typed("quotes", 'he said "hi." then', 'He said "hi." Then')
+typed("brackets", "end. (then)", "End. (Then)")
+typed("abbreviation", "see e.g. this", "See e.g. this")
+typed("ellipsis", "wait... no", "Wait... no")
+typed("I said no.", "i said no. then", "I said no. Then")
+typed("U.S.", "in the U.S. we", "In the U.S. We")
+typed("list items", "list\n- one\n- two\n1) three", "List\n- One\n- Two\n1) Three")
+typed("domain mid-sentence", "visit example.com now", "Visit example.com now")
+typed("decimal", "it is 3.5 kg", "It is 3.5 kg")
+typed("mid-sentence context", "world", "world", "hello ")
+typed("after existing sentence", "world", "World", "Hello. ")
+
+---------------------------------------------------------------------------
+-- Words that start lowercase (the review's bug #1)
+
+typed("iPhone typed correctly", "iPhone is great", "iPhone is great")
+typed("iphone typed lowercase", "iphone is great", "iPhone is great")
+typed("iPad, iOS", "ok. iPad and iOS. iOS rocks", "Ok. iPad and iOS. iOS rocks")
+typed("iPhone then comma", "iPhone, nice", "iPhone, nice")
+typed("npm", "npm install", "npm install")
+typed("macOS", "macOS update", "macOS update")
+typed("eBay at line start", "ok\nebay ", "Ok\neBay ")
+typed("iPhone mid-sentence untouched", "my iPhone", "My iPhone")
+
+---------------------------------------------------------------------------
+-- "i"
+
+typed("lone i", "so i think i'm right", "So I think I'm right")
+typed("i curly apostrophe", "and i’m here", "And I’m here")
+typed("i then Return", "ok i\nyes", "Ok I\nYes")
+typed("i then Tab", "ok i\t", "Ok I\t")
+typed("i at sentence start", "i am", "I am")
+typed("i.e. untouched", "use i.e. this", "Use i.e. this")
+typed("hi untouched", "hi there", "Hi there")
+typed("capitalizeI off", "so i am", "So i am", nil, { capitalizeI = false })
+
+---------------------------------------------------------------------------
+-- Double capitals
+
+typed("THe", "THe end", "The end")
+typed("THe mid-sentence", "so THe end", "So The end")
+typed("OSes", "two OSes here", "Two OSes here")
+typed("UIs and IDs", "the UIs and IDs", "The UIs and IDs")
+typed("DJing", "DJing is fun", "DJing is fun")
+typed("GBps", "10 GBps fine", "10 GBps fine")
+typed("AAA", "AAA ok", "AAA ok")
+typed("THe at word end with dot", "end THe.", "End The.")
+typed("fixDoubleCapitals off", "THe end", "THe end", nil, { fixDoubleCapitals = false })
+
+---------------------------------------------------------------------------
+-- Emails, web addresses, file names (also after curly quotes: the review's bug #3)
+
+typed("email", "ok. john@x.com wrote", "Ok. john@x.com wrote")
+typed("email after curly quote", "ok. “john@x.com” wrote", "Ok. “john@x.com” wrote")
+typed("https", "ok. https://x.io", "Ok. https://x.io")
+typed("www", "ok. www.x.io", "Ok. www.x.io")
+typed("file name", "ok. readme.md here", "Ok. readme.md here")
+typed("a real sentence end", "ok. note. then", "Ok. Note. Then")
+typed("note: stays", "ok. note: yes", "Ok. Note: yes")
+
+---------------------------------------------------------------------------
+-- Undo a capital with Delete (and the review's suppress bug)
+
+typed("delete our capital, retype", "end. t\bthen", "End. then")
+typed("suppress lasts one letter", "end. t\bt x. now", "End. t x. Now")
+typed("suppress ends at punctuation", "end. t\b, so. now", "End. , so. Now")
+
+---------------------------------------------------------------------------
+-- Inline code and accents
+
+typed("inline code", "run `ls. foo` now", "Run `ls. foo` now")
+typed("accented start", "żółw. ćma", "Żółw. Ćma")
+typed("Cyrillic", "привет. мир", "Привет. Мир")

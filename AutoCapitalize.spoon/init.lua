@@ -18,6 +18,7 @@ obj.homepage = "https://github.com/petryga/AutoCapitalize"
 obj.license = "MIT - https://opensource.org/licenses/MIT"
 
 local R = dofile(hs.spoons.resourcePath("rules.lua"))
+local Engine = assert(loadfile(hs.spoons.resourcePath("engine.lua")))(R)
 obj.rules = R
 
 ---------------------------------------------------------------------------
@@ -63,7 +64,8 @@ obj.codeClasses = { "inputarea", "monaco", "cm-content", "CodeMirror", "ace_text
 
 --- AutoCapitalize.lowercaseWords
 --- Variable
---- Words that keep a lowercase first letter at the start of a sentence (matched ignoring case).
+--- Words that start with a lowercase letter. At the start of a sentence they're written exactly
+--- as listed, whatever capitals were typed after the first letter ("iphone" -> "iPhone").
 obj.lowercaseWords = R.defaultLowercaseWords
 
 --- AutoCapitalize.abbreviations
@@ -105,10 +107,13 @@ obj.logger = hs.logger.new("AutoCap", "warning")
 -- Internal state
 
 local START = R.START
-local MAX = 24                          -- characters of context we keep / read
-local AX_TIMEOUT = 0.2                  -- seconds we wait for an app to answer
+local MAX = 24                          -- characters of context we read
 local MARK = 0x41434150                 -- marks keys this Spoon types itself
 local SETTINGS_KEY = "AutoCapitalize.disabledApps"
+-- Reading a field inside the key handler holds the key until the app answers, so it gets a
+-- tight budget. Background reads (after clicks, Return, app switches) can wait longer.
+local TAP_BUDGET = 0.1
+local BACKGROUND_TIMEOUT = 0.3
 
 local props = hs.eventtap.event.properties
 local types = hs.eventtap.event.types
@@ -120,22 +125,16 @@ local chromiumApps = {
   ["org.chromium.Chromium"] = true, ["com.vivaldi.Vivaldi"] = true, ["com.operasoftware.Opera"] = true,
 }
 
-local navKeys = {}
-for _, k in ipairs({ "left", "right", "up", "down", "escape", "tab", "home", "end", "pageup", "pagedown",
-                     "return", "padenter", "help" }) do
-  if keys[k] then navKeys[keys[k]] = true end
+local moveKeys = {}
+for _, k in ipairs({ "left", "right", "up", "down", "escape", "home", "end", "pageup", "pagedown", "help" }) do
+  if keys[k] then moveKeys[keys[k]] = true end
 end
 
 local S = {
   enabled = true,
-  buffer = nil,       -- text just before the cursor; nil = unknown (ask the app)
-  fieldOff = false,   -- this field is code / unreadable / single-line: leave it alone
-  lastAuto = false,   -- the last key was a capital we added
-  suppress = false,   -- you deleted our capital: leave the next letter as typed
-  pending = nil,      -- word whose first letter we capitalized: { typed, cap, text }
-  pendingDot = nil,   -- same, just ended with "." (could be a domain: "Example.com")
   usingIME = false,
   generation = 0,     -- bumps on every reset, so stale background reads are dropped
+  engine = nil,
 }
 
 local sets = {}
@@ -148,7 +147,7 @@ local function log(...) obj.logger.d(...) end
 local function exposeText(app)
   pcall(function()
     local ae = hs.axuielement.applicationElement(app)
-    ae:setTimeout(AX_TIMEOUT)
+    ae:setTimeout(BACKGROUND_TIMEOUT)
     ae:setAttributeValue("AXManualAccessibility", true)          -- Electron apps
     if chromiumApps[app:bundleID() or ""] then
       ae:setAttributeValue("AXEnhancedUserInterface", true)      -- Chrome and friends
@@ -178,25 +177,35 @@ local function titleExcluded()
   return false
 end
 
---- The text before the cursor (START-prefixed when it reaches the start of the field),
---- or nil if this field should be left alone.
-local function readContext()
+--- Read the text before the cursor.
+--- Returns text (START-prefixed at the start of the field), or nil + a reason to leave the
+--- field alone, or nil + "slow" if the app didn't answer within `budget` seconds.
+local function readContext(budget)
+  local deadline = hs.timer.secondsSinceEpoch() + budget
+  local function late() return hs.timer.secondsSinceEpoch() > deadline end
+  local function timed(el)
+    el:setTimeout(math.max(0.01, deadline - hs.timer.secondsSinceEpoch()))
+    return el
+  end
+
   if titleExcluded() then return nil, "excluded title" end
 
-  local sys = hs.axuielement.systemWideElement()
-  sys:setTimeout(AX_TIMEOUT)
+  local sys = timed(hs.axuielement.systemWideElement())
   local el = sys:attributeValue("AXFocusedUIElement")
   if not el then
+    if late() then return nil, "slow" end
     local app = hs.application.frontmostApplication()
     if app then exposeText(app) end
-    el = sys:attributeValue("AXFocusedUIElement")
+    el = timed(sys):attributeValue("AXFocusedUIElement")
   end
+  if late() then return nil, "slow" end
   if not el then return nil, "no focused element" end
-  el:setTimeout(AX_TIMEOUT)
+  timed(el)
 
   if isCodeField(el) then return nil, "code editor" end
 
   local range = el:attributeValue("AXSelectedTextRange")
+  if late() then return nil, "slow" end
   if type(range) ~= "table" or range.location == nil then return nil, "not a text field" end
 
   -- Only multi-line boxes (chat, notes, email bodies). Single-line fields (address bar,
@@ -209,8 +218,8 @@ local function readContext()
 
   local loc = range.location
   if loc == 0 then
-    local value = el:attributeValue("AXValue")
-    if type(value) ~= "string" then return "" end
+    local value = timed(el):attributeValue("AXValue")
+    if type(value) ~= "string" then return late() and nil or "", late() and "slow" or nil end
     if not value:match("%S") then return START end                       -- empty field
     local total = el:attributeValue("AXNumberOfCharacters") or utf8.len(value) or #value
     if (range.length or 0) >= total then return START end                -- everything selected
@@ -218,10 +227,11 @@ local function readContext()
   end
 
   local start = math.max(0, loc - MAX)
-  local text = el:parameterizedAttributeValue("AXStringForRange", { location = start, length = loc - start })
+  local text = timed(el):parameterizedAttributeValue("AXStringForRange", { location = start, length = loc - start })
   if type(text) ~= "string" then
-    local value = el:attributeValue("AXValue")
-    if type(value) ~= "string" then return "" end
+    if late() then return nil, "slow" end
+    local value = timed(el):attributeValue("AXValue")
+    if type(value) ~= "string" then return late() and nil or "", late() and "slow" or nil end
     text = R.utf16Sub(value, start, loc)
   end
   text = R.normalize(text)
@@ -235,15 +245,15 @@ end
 --- Forget what we know about the cursor. With `delay`, read the field in the background
 --- after that many seconds, so the next keypress doesn't have to wait for the app.
 local function reset(delay)
-  S.buffer, S.fieldOff, S.lastAuto, S.suppress, S.pending, S.pendingDot = nil, false, false, false, nil, nil
+  if S.engine then S.engine:reset() end
   S.generation = S.generation + 1
   if delay and S.enabled then
     local gen = S.generation
     obj._prefetch = hs.timer.doAfter(delay, function()
-      if S.generation ~= gen or S.buffer ~= nil then return end
-      local ok, ctx = pcall(readContext)
+      if S.generation ~= gen or not S.engine or not S.engine:needsContext() then return end
+      local ok, ctx = pcall(readContext, BACKGROUND_TIMEOUT)
       -- Keep only a good answer. If the field isn't ready yet, the next key asks again.
-      if ok and ctx and S.generation == gen and S.buffer == nil then S.buffer = ctx end
+      if ok and ctx and S.generation == gen and S.engine:needsContext() then S.engine:setContext(ctx) end
     end)
   end
 end
@@ -256,13 +266,6 @@ local function appExcluded(bundleID)
     if bundleID:sub(1, #prefix) == prefix then return true end
   end
   return false
-end
-
-local function trimBuffer()
-  if #S.buffer > MAX * 2 then
-    local cut = utf8.offset(S.buffer, -MAX) or (#S.buffer - MAX + 1)
-    S.buffer = S.buffer:sub(cut)
-  end
 end
 
 ---------------------------------------------------------------------------
@@ -286,34 +289,20 @@ local function postText(text)
   end
 end
 
---- Replace the last `old` characters before the cursor with `new`, then send `event`.
-local function retype(old, new, event)
-  for _ = 1, utf8.len(old) do postKey(keys["delete"], {}) end
-  postText(new)
-  if event then mark(event:copy()):post() end
-end
-
---- A word just ended with `delimiter`. Rewrite it if a rule says so. True = key handled.
-local function finishWord(event, delimiter)
-  local buf = S.buffer or ""
-  local word = buf:match("([^%s%p]*)$") or ""
-  local auto = S.pending and S.pending.text == word and S.pending or nil
-  S.pending = nil
-  if word == "" then return false end
-  local before = buf:sub(1, #buf - #word)
-  local fixed = R.wordEndFix(word, auto, delimiter or "\n", before, {
-    lowercaseWords = sets.lowercase, capitalizeI = obj.capitalizeI,
-  })
-  if fixed then
-    log("rewrote '" .. word .. "' as '" .. fixed .. "'")
-    retype(word, fixed, event)
-    S.buffer = before .. fixed .. (delimiter or "")
-    return true
+--- Carry out an engine action for `event`. Returns true if we swallowed the key.
+local function perform(action, event, flags)
+  if not action then return false end
+  if action.upper then
+    flags.shift = true
+    event:setFlags(flags)
+    event:setUnicodeString(action.upper)
+    return false
   end
-  if delimiter == "." and auto then
-    S.pendingDot = { word = word, restored = auto.typed .. word:sub(#auto.cap + 1) }
-  end
-  return false
+  log("rewrote '" .. action.old .. "' as '" .. action.new .. "'")
+  for _ = 1, utf8.len(action.old) do postKey(keys["delete"], {}) end
+  postText(action.new)
+  mark(event:copy()):post()
+  return true
 end
 
 ---------------------------------------------------------------------------
@@ -327,42 +316,24 @@ local function handleKey(event)
   local app = hs.application.frontmostApplication()
   if app and appExcluded(app:bundleID()) then return false end
 
+  local E = S.engine
   local flags = event:getFlags()
   local code = event:getKeyCode()
 
-  -- Shortcuts (paste, undo, select all...): we can't know the text any more. Read it again.
-  if flags.cmd or flags.ctrl or flags.alt then reset(0.1) return false end
+  -- Shortcuts (paste, undo, select all...) and cursor movement: read the field again.
+  if flags.cmd or flags.ctrl or flags.alt or moveKeys[code] then reset(0.1) return false end
 
-  -- Cursor movement and Return. Return might send a message, pick an autocomplete item
-  -- or start a new line, so we ask the app afterwards instead of guessing.
-  if navKeys[code] then
-    local swallowed = false
-    if (code == keys["return"] or code == keys["padenter"]) and S.buffer and not S.fieldOff then
-      swallowed = finishWord(event, nil)
-    end
-    reset((code == keys["return"] or code == keys["padenter"]) and 0.3 or 0.1)
+  -- Return and Tab finish the word, then we read the field again: Return might have sent a
+  -- message, picked an autocomplete item or started a new line.
+  if code == keys["return"] or code == keys["padenter"] or code == keys["tab"] then
+    local action = E:lineKey(code == keys["tab"] and "\t" or "\n")
+    local swallowed = perform(action, event, flags)
+    reset(code == keys["tab"] and 0.1 or 0.3)
     return swallowed
   end
 
   if code == keys["forwarddelete"] then return false end   -- text before the cursor is unchanged
-
-  if code == keys["delete"] then
-    if S.lastAuto then S.suppress = true end
-    S.lastAuto, S.pendingDot = false, nil
-    if S.pending then
-      local n = utf8.offset(S.pending.text, -1)
-      S.pending.text = S.pending.text:sub(1, (n or 1) - 1)
-      if S.pending.text == "" then S.pending = nil end
-    end
-    if S.buffer and #S.buffer > 1 then
-      local n = utf8.offset(S.buffer, -1) or #S.buffer
-      S.buffer = S.buffer:sub(1, n - 1)
-      if S.buffer == "" then S.buffer = nil end
-    else
-      S.buffer = nil
-    end
-    return false
-  end
+  if code == keys["delete"] then E:delete() return false end
 
   local ch = event:getCharacters()
   if not ch or ch == "" then return false end
@@ -370,67 +341,20 @@ local function handleKey(event)
   if okcp and cp and cp >= 0xF700 and cp <= 0xF8FF then reset(0.1) return false end  -- F-keys etc.
   ch = R.normalize(ch)
 
-  if S.buffer == nil then
-    local ok, ctx, why = pcall(readContext)
-    if ok and ctx then S.buffer = ctx
+  if E:needsContext() then
+    local ok, ctx, why = pcall(readContext, TAP_BUDGET)
+    if ok and ctx then
+      E:setContext(ctx)
+    elseif ok and why == "slow" then
+      reset(0.05)   -- the app is slow: let this key through and read in the background
+      return false
     else
-      S.buffer, S.fieldOff = "", true
+      E:setContext(nil)
       log("leaving field alone: " .. tostring(ok and why or ctx))
     end
   end
-  if S.fieldOff then return false end
 
-  -- "Example.com": the word before the dot was a domain or file name, not a sentence start.
-  if S.pendingDot then
-    local pd = S.pendingDot
-    S.pendingDot = nil
-    if R.isWordChar(ch) and S.buffer:sub(-(#pd.word + 1)) == pd.word .. "." then
-      retype(pd.word .. ".", pd.restored .. ".", event)
-      S.buffer = S.buffer:sub(1, -(#pd.word + 2)) .. pd.restored .. "." .. ch
-      S.lastAuto = false
-      return true
-    end
-  end
-
-  -- End of a word: lowercase-word list, emails and web addresses, lone "i".
-  if not R.isWordChar(ch) then
-    S.lastAuto = false
-    if finishWord(event, ch) then return true end
-    S.buffer = S.buffer .. ch
-    trimBuffer()
-    return false
-  end
-
-  -- "THe" -> "The"
-  if obj.fixDoubleCapitals then
-    local second = R.doubleCapsFix(S.buffer, ch, sets.doubleCaps)
-    if second then
-      retype(S.buffer:sub(-1), second, event)
-      S.buffer = S.buffer:sub(1, -2) .. second .. ch
-      if S.pending then S.pending.text = S.pending.text:sub(1, -2) .. second .. ch end
-      S.lastAuto = false
-      return true
-    end
-  end
-
-  S.lastAuto = false
-  local upper = R.upperOf(ch)
-  if upper and S.suppress then
-    S.suppress = false
-  elseif upper and R.shouldCapitalize(S.buffer, { abbreviations = sets.abbreviations, listItems = obj.listItems }) then
-    flags.shift = true
-    event:setFlags(flags)
-    event:setUnicodeString(upper)
-    S.pending = { typed = ch, cap = upper, text = upper }
-    S.lastAuto = true
-    S.buffer = S.buffer .. upper
-    return false
-  end
-
-  if S.pending then S.pending.text = S.pending.text .. ch end
-  S.buffer = S.buffer .. ch
-  trimBuffer()
-  return false
+  return perform(E:char(ch), event, flags)
 end
 
 ---------------------------------------------------------------------------
@@ -489,9 +413,14 @@ function obj:start()
     else sets.apps[id] = true end
   end
   sets.disabled = R.toSet(disabledList())
-  sets.lowercase = R.toSet(self.lowercaseWords, true)
-  sets.abbreviations = R.toSet(self.abbreviations, true)
-  sets.doubleCaps = R.toSet(self.doubleCapsOK)
+  S.engine = Engine.new({
+    abbreviations = R.toSet(self.abbreviations, true),
+    lowercaseWords = R.toCaseMap(self.lowercaseWords),
+    doubleCapsOK = self.doubleCapsOK,
+    capitalizeI = self.capitalizeI,
+    fixDoubleCapitals = self.fixDoubleCapitals,
+    listItems = self.listItems,
+  })
 
   self._keyTap = hs.eventtap.new({ types.keyDown }, function(event)
     local ok, result = pcall(handleKey, event)
@@ -520,6 +449,7 @@ function obj:start()
   local function checkIME() S.usingIME = hs.keycodes.currentMethod() ~= nil end
   checkIME()
   hs.keycodes.inputSourceChanged(function() checkIME() reset() end)
+  self._watchingInput = true
 
   local front = hs.application.frontmostApplication()
   if front then exposeText(front) end
@@ -550,6 +480,7 @@ function obj:stop()
     if self[name] then self[name]:stop() self[name] = nil end
   end
   if self._menubar then self._menubar:delete() self._menubar = nil end
+  if self._watchingInput then hs.keycodes.inputSourceChanged(nil) self._watchingInput = false end
   reset()
   return self
 end

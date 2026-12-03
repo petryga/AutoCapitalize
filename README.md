@@ -31,11 +31,11 @@ And what it leaves alone:
 | `e.g. this` / `etc. and` / `at 5 p.m. we` / `Dr. smith` | lowercase after abbreviations |
 | `wait... what` | lowercase after an ellipsis |
 | `3.5 apples` / `example.com` / `v1.2` | no space after the dot: not a sentence end |
-| `end. iphone` / `end. ebay` / `end. npm` | words that start lowercase stay lowercase |
+| `end. iPhone` / `end. iphone` / `end. ebay` / `end. npm` | `iPhone` / `iPhone` / `eBay` / `npm`: written as they should be |
 | `end. john@gmail.com` / `end. https://…` / `end. www.…` | email and web addresses |
 | `end. readme.md` / `end. example.com` | file names and domains |
 | `` `foo. bar` `` | anything inside inline code |
-| `IDs`, `PCs`, `DJing`, `MCed`, `GBps`, `MHz`, `AAA` | real acronyms, not typos |
+| `IDs`, `OSes`, `DJing`, `MCed`, `GBps`, `MHz`, `AAA` | real acronyms, not typos |
 
 ### Undo a capital
 
@@ -61,7 +61,7 @@ AutoCapitalize needs Accessibility permission, which lets it see what you type. 
 - **Nothing is saved or sent anywhere.** No files, no network access. If you turn on debug logging, the Hammerspoon console shows the words it corrects; it's off by default.
 - **Password fields are hidden from it by macOS**, as they are from every app.
 - **When it reads a field**, it asks for only the characters just before the cursor, never the whole text.
-- It's about 800 lines of Lua in [`AutoCapitalize.spoon`](AutoCapitalize.spoon), so you can read all of it.
+- It's about 900 lines of Lua in [`AutoCapitalize.spoon`](AutoCapitalize.spoon), so you can read all of it.
 
 ## Install
 
@@ -111,8 +111,8 @@ table.insert(ac.excludedApps, "com.example.*")
 -- Leave more browser tabs alone (any text in the window title)
 table.insert(ac.excludedTitles, "Overleaf")
 
--- Words that stay lowercase at the start of a sentence
-table.insert(ac.lowercaseWords, "iPhone16")
+-- Words that start lowercase, written exactly like this at the start of a sentence
+table.insert(ac.lowercaseWords, "iPadOS")
 
 -- Abbreviations that don't end a sentence
 table.insert(ac.abbreviations, "approx.")
@@ -148,14 +148,14 @@ spoon.AutoCapitalize.logger.setLogLevel("debug")
 - To capitalize, it changes the key you pressed into its capital before the app sees it. To fix a whole word (`iphone`, `i'm`, `THe`), it deletes the word and types the fixed version.
 - Chrome and Electron apps (Slack, Discord, Notion) only show their text to other apps when asked, so it turns that on for them.
 
-All the text rules are in [`rules.lua`](AutoCapitalize.spoon/rules.lua), which has no Mac-specific code. That's what the tests cover.
+All the decisions are made in [`rules.lua`](AutoCapitalize.spoon/rules.lua) (the text rules) and [`engine.lua`](AutoCapitalize.spoon/engine.lua) (what to do with each key), which have no Mac-specific code. The tests type whole sentences through them and check the result, the same way the Spoon does with a real app. [`init.lua`](AutoCapitalize.spoon/init.lua) only connects them to the keyboard, Accessibility and the menu bar.
 
 ## Known limits
 
 - **It only knows what you type.** Text added by dictation, autocorrect, paste or snippet tools isn't tracked. After these, it reads the field again before the next capital.
 - **Some apps don't share their text.** In those apps it only capitalizes after a sentence end you typed, not at the very start of the box.
 - **Chrome's accessibility mode** (needed to read Chrome pages) can make window-management tools like Rectangle animate Chrome windows a little slower.
-- **Brand-new words** that start lowercase (`iPhone`, `eBay`) need to be in `lowercaseWords`, or undone with Delete each time.
+- **Other words** that start lowercase need to be in `lowercaseWords`, or undone with Delete each time.
 - **Only English abbreviations** are built in. Add your language's with `abbreviations`.
 
 ## Compared with other tools
