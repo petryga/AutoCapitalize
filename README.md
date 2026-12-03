@@ -22,19 +22,21 @@ It's a free [Hammerspoon](https://www.hammerspoon.org) Spoon. It runs on your Ma
 | `- item` / `1) item` / `- [ ] task` | `- Item` / `1) Item` / `- [ ] Task` |
 | `so i think i'm right` | `so I think I'm right` |
 | `THe end` | `The end` |
+| `pens, paper, etc. then` / `at 5 p.m. thanks` | `etc. Then` / `p.m. Thanks`: a common sentence start after these |
 | `ł`, `é`, `ü`, `я`, `ω` at a sentence start | `Ł`, `É`, `Ü`, `Я`, `Ω` |
 
 And what it leaves alone:
 
 | You type | It stays |
 |---|---|
-| `e.g. this` / `etc. and` / `at 5 p.m. we` / `Dr. smith` | lowercase after abbreviations |
+| `e.g. this` / `etc. and` / `at 5 p.m. at` / `Dr. smith` | lowercase after abbreviations |
 | `wait... what` | lowercase after an ellipsis |
 | `3.5 apples` / `example.com` / `v1.2` | no space after the dot: not a sentence end |
 | `end. iPhone` / `end. iphone` / `end. ebay` / `end. npm` | `iPhone` / `iPhone` / `eBay` / `npm`: written as they should be |
 | `end. john@gmail.com` / `end. https://…` / `end. www.…` | email and web addresses |
 | `end. readme.md` / `end. example.com` | file names and domains |
 | `` `foo. bar` `` | anything inside inline code |
+| `arr[i]`, `for (i, j)`, `x = i`, `(i)` | on a line that looks like code, words stay as typed |
 | `IDs`, `OSes`, `DJing`, `MCed`, `GBps`, `MHz`, `AAA`, `OAuth`, `XPath` | real acronyms and names, not typos |
 
 ### Undo a capital
@@ -47,9 +49,17 @@ If it capitalizes something you didn't want, press **Delete** right after it and
 - **API and database tools:** Postman, Insomnia, Bruno, Paw/RapidAPI, TablePlus, DBeaver, Sequel Ace, Postico, MongoDB Compass, Beekeeper Studio, pgAdmin, RedisInsight and more.
 - **Code editors inside web pages and apps** (Monaco, CodeMirror, Ace): the GitHub web editor, the DevTools console, CodePen.
 - **Websites where capitals get in the way:** Google Docs, Sheets and Slides (Docs has its own setting), Colab, Jupyter, vscode.dev, github.dev, CodeSandbox, Replit, LeetCode, HackerRank, CoderPad, CodeSignal, NeetCode, Codewars, Exercism.
+- **Coding tests, interview tools and whiteboards:** Codility, HackerEarth, Coderbyte, TestDome, Karat, Woven, CodeInterview, StrataScratch, DataLemur, Qualified, interviewing.io, HireVue, Excalidraw, Miro, FigJam, draw.io.
 - **Single-line fields:** the browser address bar, Google search, search boxes, email and username fields. Only multi-line boxes (chats, notes, email bodies) are capitalized.
 - **Password fields:** macOS hides them from every app.
 - **Chinese, Japanese, Korean and other input methods.**
+
+### During an interview or a coding test
+
+It's built so it can't garble your text: before it deletes anything to fix a word, it asks the app what's before the cursor and goes ahead only if that matches the word exactly. If the app doesn't answer in time, it leaves the word as typed. Still, to be sure:
+
+- Choose **Turn off for 1 hour** in the **Aa** menu. It turns itself back on afterwards.
+- Or add words from the window titles you use to `excludedTitles` (for example `"Interview"` or `"Assessment"`).
 
 The full list is in [`AutoCapitalize.spoon/init.lua`](AutoCapitalize.spoon/init.lua), and you can add to it (see [Settings](#settings)).
 
@@ -61,7 +71,7 @@ AutoCapitalize needs Accessibility permission, which lets it see what you type. 
 - **Nothing is saved or sent anywhere.** No files, no network access. If you turn on debug logging, the Hammerspoon console shows the words it corrects; it's off by default.
 - **Password fields are hidden from it by macOS**, as they are from every app.
 - **When it reads a field**, it asks for only the characters just before the cursor, never the whole text.
-- It's about 1,000 lines of Lua in [`AutoCapitalize.spoon`](AutoCapitalize.spoon), so you can read all of it.
+- It's about 1,200 lines of Lua in [`AutoCapitalize.spoon`](AutoCapitalize.spoon), so you can read all of it.
 
 ## Install
 
@@ -94,7 +104,7 @@ To start it when you log in, turn on "Launch Hammerspoon at login" in Hammerspoo
 ## Using it
 
 - **Ctrl+Alt+Cmd+C** turns it on and off (if you bound the hotkey as above). The choice is remembered when Hammerspoon restarts. While it's off, it doesn't watch the keyboard at all.
-- The **Aa** item in the menu bar shows whether it's on (`Aa`) or off (`aa`). From there you can also **Turn off in <app>** for the app you're in. That choice is remembered.
+- The **Aa** item in the menu bar shows whether it's on (`Aa`) or off (`aa`). From there you can also **Turn off for 1 hour**, or **Turn off in <app>** for the app you're in. That choice is remembered.
 
 ## Settings
 
@@ -124,6 +134,10 @@ table.insert(ac.doubleCapsOK, "VR")
 ac.capitalizeI = false        -- "i" -> "I"
 ac.fixDoubleCapitals = false  -- "THe" -> "The"
 ac.listItems = false          -- "- item" -> "- Item"
+ac.chromeAccessibility = false -- don't turn on Chrome's accessibility mode (no capitals in Chrome)
+
+-- Words that start a sentence after "etc.", "a.m." or "p.m."
+table.insert(ac.sentenceStarters, "anyway")
 ac.showMenubar = false        -- the Aa menu bar item
 
 ac:start()
@@ -146,7 +160,7 @@ spoon.AutoCapitalize.logger.setLogLevel("debug")
 - It watches key presses with a Hammerspoon event tap and keeps the last few characters you typed in memory (never more than about 50, never saved).
 - When it doesn't know what's before the cursor, for example after a click, Return or switching apps, it asks the app through the macOS Accessibility API. It reads only the characters just before the cursor. It does this in the background right after the click, so typing doesn't wait.
 - If an app is slow to answer (more than 0.1 s), your keys go through untouched, and it asks again once you pause typing. It never holds up your typing to wait for a slow app.
-- To capitalize, it changes the key you pressed into its capital before the app sees it. To fix a whole word (`iphone`, `i'm`, `THe`), it deletes the word and types the fixed version.
+- To capitalize, it changes the key you pressed into its capital before the app sees it. To fix a whole word (`iphone`, `i'm`, `THe`), it first checks with the app that the word is really there before the cursor, then deletes it and types the fixed version.
 - Chrome and Electron apps (Slack, Discord, Notion) only show their text to other apps when asked, so it turns that on for them.
 
 The code is split so most of it can be tested without a Mac:

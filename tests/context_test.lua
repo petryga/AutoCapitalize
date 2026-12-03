@@ -90,7 +90,7 @@ eq("search field", reason({ field = { AXRole = "AXTextField", AXSelectedTextRang
 eq("combo box (Google search)", reason({ field = { AXRole = "AXComboBox", AXSelectedTextRange = { location = 0, length = 0 } } }),
    "single-line field (AXComboBox)")
 eq("search subrole", reason({ field = { AXRole = "AXTextArea", AXSubrole = "AXSearchField", AXSelectedTextRange = { location = 0, length = 0 } } }),
-   "single-line field (AXTextArea)")
+   "single-line field (search)")
 eq("not a text field", reason({ field = { AXRole = "AXButton" } }), "not a text field")
 local monaco = textArea("", 0) monaco.AXDOMClassList = { "inputarea", "monaco-mouse-cursor-text" }
 eq("code editor by class", reason({ field = monaco }), "code editor")
@@ -112,3 +112,44 @@ eq("missing value in time", reason({ field = noValue }), "text: ")
 -- every call costs 30 ms, budget 100 ms: runs out partway
 eq("budget runs out", reason({ field = textArea("", 0), cost = 0.03 }, 0.1), "slow")
 eq("budget enough", reason({ field = textArea("", 0), cost = 0.01 }, 0.1), "text: \n")
+
+---------------------------------------------------------------------------
+-- Third review: selection, trusted start, cache
+
+local function read3(setup2, o)
+  local ax = fakeAX(setup2)
+  local merged = {}
+  for k, v in pairs(opts) do merged[k] = v end
+  for k, v in pairs(o or {}) do merged[k] = v end
+  return C.read(ax, 0.1, merged)
+end
+
+local t, _, sel = read3({ field = textArea("Hello world", 6, 5) })
+eq("selection: text before it", t, "\nHello ")
+eq("selection: length", sel, 5)
+eq("cursor 0 trusted after jump", read3({ field = textArea("text", 0) }, { trustStart = true }), "\n")
+
+-- the cache: a second read of the same field skips classification
+local cache = {}
+local setupC = { field = textArea("Hi. ", 4) }
+local axC, calls = fakeAX(setupC)
+axC.same = function(a, b) return a == b end
+local o2 = { excludedTitles = opts.excludedTitles, codeClasses = opts.codeClasses, cache = cache }
+C.read(axC, 0.1, o2)
+local first = #calls
+C.read(axC, 0.1, o2)
+eq("cache: verdict kept", cache.verdict, "ok")
+eq("cache: fewer calls the second time", #calls - first < first, true)
+
+---------------------------------------------------------------------------
+-- Interview safety: checking the text before a rewrite
+
+local function before(setup2, n, budget)
+  return C.textBeforeCursor(fakeAX(setup2), budget or 0.1, n)
+end
+eq("before: last n chars", before({ field = textArea("so i", 4) }, 2), " i")
+eq("before: near start", before({ field = textArea("i", 1) }, 2), "i")
+eq("before: fallback to AXValue", before({ field = textArea("my iphone", 9), noStringForRange = true }, 7), " iphone")
+eq("before: selection -> nil", before({ field = textArea("abc", 1, 1) }, 2), nil)
+eq("before: no field -> nil", before({ field = nil }, 2), nil)
+eq("before: slow -> nil", before({ field = textArea("so i", 4), slow = { AXSelectedTextRange = true } }, 2), nil)

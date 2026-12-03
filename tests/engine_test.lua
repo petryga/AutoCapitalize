@@ -164,3 +164,31 @@ typed("closed backtick in context", "x. then", "x. Then", "\nsee `" .. string.re
 typed("delete closing backtick", "a `b`\b. then", "A `b. then")
 -- deleting a line break: the engine asks the app again
 typed("delete line break", "one\n\b. two", "One. Two")
+
+---------------------------------------------------------------------------
+-- Third review
+
+-- select text, then Delete: only the selection goes, the buffer stays right
+do
+  local e = newEngine()
+  e:setContext("\nHello. ", 5)
+  e:delete()
+  eq("delete selection keeps buffer", e.buffer, "\nHello. ")
+  local a = e:char("w")
+  eq("after deleting a selection, still a sentence start", a and a.upper, "W")
+end
+typed("combining accent deleted with its letter", "cafe\u{0301}\b\b. then", "Caf. Then")
+typed("etc. ends a sentence before a starter", "apples etc. then pears", "Apples etc. Then pears")
+typed("etc. mid-sentence", "apples etc. and pears", "Apples etc. and pears")
+typed("p.m. then thanks", "at 5 p.m. thanks ", "At 5 p.m. Thanks ")
+typed("Vietnamese", "ừ. ơi", "Ừ. Ơi")
+
+---------------------------------------------------------------------------
+-- Interview safety: code-like lines keep words as typed
+
+typed("for (i, j) keeps i", "loop for (i, j) ok", "Loop for (i, j) ok")
+typed("arr[i] keeps i", "use arr[i] now", "Use arr[i] now")
+typed("(i) list marker keeps i", "see (i) ok", "See (i) ok")
+typed("x = i keeps i", "set x = i now", "Set x = i now")
+typed("THe on code line untouched", "a = THe ", "A = THe ")
+typed("next line is prose again", "x = 1;\nso i ", "X = 1;\nSo I ")

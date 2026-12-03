@@ -19,6 +19,17 @@ R.defaultAbbreviations = {
   "mr.", "mrs.", "ms.", "dr.", "prof.", "jr.", "sr.", "st.",
 }
 
+--- Abbreviations that often end a sentence too ("Bring pens, paper, etc. Then leave").
+--- After these, the next word gets a capital when it's a common sentence starter.
+R.sentenceEndingAbbreviations = { "etc.", "a.m.", "p.m." }
+
+--- Words that usually start a sentence. Used only after sentenceEndingAbbreviations.
+R.sentenceStarters = {
+  "the", "then", "thanks", "thank", "we", "it", "this", "that", "these", "those", "they",
+  "there", "but", "so", "see", "please", "also", "however", "now", "next", "my", "our",
+  "you", "he", "she", "what", "how", "why", "when", "if", "let", "after", "before",
+}
+
 --- Words with a lowercase first letter. At the start of a sentence they're written exactly
 --- like this, whatever capitals you typed after the first letter ("iphone" -> "iPhone").
 R.defaultLowercaseWords = {
@@ -86,17 +97,39 @@ function R.isWordChar(ch)
   if not ok or len ~= 1 then return false end
   local cp = utf8.codepoint(ch)
   return (cp >= 0xC0 and cp <= 0x24F and cp ~= 0xD7 and cp ~= 0xF7)   -- Latin letters
+      or (cp >= 0x300 and cp <= 0x36F)                                 -- combining accents
       or (cp >= 0x370 and cp <= 0x3FF and cp ~= 0x37E and cp ~= 0x387) -- Greek
       or (cp >= 0x400 and cp <= 0x4FF)                                 -- Cyrillic
+      or (cp >= 0x1E00 and cp <= 0x1EFF)                               -- Vietnamese and more
+end
+
+--- Is this code point a combining accent (part of the letter before it)?
+function R.isCombining(cp) return cp >= 0x300 and cp <= 0x36F end
+
+--- How many times Delete must be pressed to remove `s`: one per letter, accents included.
+function R.deleteCount(s)
+  local n = 0
+  for _, cp in utf8.codes(s) do if not R.isCombining(cp) then n = n + 1 end end
+  return n
 end
 
 --- Split text into its last word and the text before it, using isWordChar.
 function R.lastWord(buf)
-  local chars = {}
-  for _, c in utf8.codes(buf) do chars[#chars + 1] = utf8.char(c) end
-  local i = #chars
-  while i >= 1 and R.isWordChar(chars[i]) do i = i - 1 end
-  return table.concat(chars, "", i + 1), table.concat(chars, "", 1, i)
+  local cut = #buf + 1
+  while cut > 1 do
+    local prev = utf8.offset(buf, -1, cut)
+    if not prev or not R.isWordChar(buf:sub(prev, cut - 1)) then break end
+    cut = prev
+  end
+  return buf:sub(cut), buf:sub(1, cut - 1)
+end
+
+--- Does the current line look like code? Then words are never rewritten on it (a variable
+--- called "i" stays "i"). Sentence starts are still capitalized.
+function R.looksLikeCode(buf)
+  local line = buf:match("[^\n]*$") or ""
+  return line:find("[=;{}%[%]<>]") ~= nil or line:find("()", 1, true) ~= nil
+      or line:find("->", 1, true) ~= nil
 end
 
 --- Is the cursor inside `inline code` on the current line? (odd number of backticks)
@@ -149,6 +182,22 @@ function R.shouldCapitalize(buf, opts)
   return true
 end
 
+--- Does the text end with one of the abbreviations that often end a sentence, then a space?
+--- ("pens, paper, etc. " -> true). The next word decides: see R.sentenceStarters.
+function R.afterSentenceAbbreviation(buf, list)
+  local t = buf:gsub(NBSP, " ")
+  local s = t:gsub(" +$", "")
+  if #s == #t then return false end
+  local lower = s:lower()
+  for _, abbr in ipairs(list or R.sentenceEndingAbbreviations) do
+    if endsWith(lower, abbr) then
+      local prev = lower:sub(-#abbr - 1, -#abbr - 1)
+      if prev == "" or not prev:match("[%w_]") then return true end
+    end
+  end
+  return false
+end
+
 ---------------------------------------------------------------------------
 -- Letters
 
@@ -164,14 +213,18 @@ function R.upperOf(ch)
   local u
   if cp >= 0xE0 and cp <= 0xFE and cp ~= 0xF7 then u = cp - 32                      -- à..þ
   elseif cp == 0xFF then u = 0x178                                                  -- ÿ
+  elseif cp == 0x131 then u = 0x49                                                  -- Turkish ı -> I
   elseif (cp >= 0x100 and cp <= 0x137) or (cp >= 0x14A and cp <= 0x177) then        -- ā ą ć ę ś
     if cp % 2 == 1 then u = cp - 1 end
   elseif (cp >= 0x139 and cp <= 0x148) or (cp >= 0x179 and cp <= 0x17E) then       -- ł ń ż ź
     if cp % 2 == 0 then u = cp - 1 end
+  elseif cp == 0x1A1 or cp == 0x1B0 then u = cp - 1                              -- Vietnamese ơ ư
   elseif GREEK_TONOS[cp] then u = GREEK_TONOS[cp]                                   -- ά έ ή ί ό ύ ώ
   elseif cp >= 0x3B1 and cp <= 0x3C9 and cp ~= 0x3C2 then u = cp - 32               -- Greek
   elseif cp >= 0x430 and cp <= 0x44F then u = cp - 32                               -- Cyrillic
   elseif cp >= 0x450 and cp <= 0x45F then u = cp - 80
+  elseif (cp >= 0x1E00 and cp <= 0x1E95) or (cp >= 0x1EA0 and cp <= 0x1EFF) then     -- ạ ả ấ ầ ...
+    if cp % 2 == 1 then u = cp - 1 end
   end
   return u and utf8.char(u) or nil
 end
@@ -223,7 +276,9 @@ function R.wordEndFix(word, auto, delimiter, before, opts)
     local prev = before:sub(-1)
     local boundary = prev == R.START or prev == " " or prev == "\t" or prev == "(" or prev == '"'
                      or endsWith(before, "“") or endsWith(before, "‘")
-    if boundary and not inCode then return "I" end
+    -- "(i, j)" and "(i)" are code or list markers, not the pronoun
+    local listy = prev == "(" and (delimiter == "," or delimiter == ")")
+    if boundary and not inCode and not listy then return "I" end
   end
   -- "THe" -> "The". Not when we added the first capital: then a capital second letter was
   -- typed on purpose ("iPhone"-style names).

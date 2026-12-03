@@ -20,10 +20,14 @@ local C = {}
 --- whether an earlier backtick on the line opened `inline code`.
 C.READ_CHARS = 200
 
---- opts: excludedTitles (list of plain strings), codeClasses (list of plain strings)
+--- opts: excludedTitles (list of plain strings), codeClasses (list of plain strings),
+---       trustStart (the cursor was just sent to the start: trust a position of 0),
+---       cache (a table kept between calls: remembers the verdict for the focused field)
+--- ax.same(a, b) (optional): are two elements the same? Needed for the cache.
 --- Returns: text before the cursor (with R.START in front when it reaches the start of the field),
 ---          "" when the app gives no usable text, or nil + reason to leave the field alone.
 ---          The reason "slow" means: the app didn't answer within `budget` seconds.
+---          Third value: how many characters are selected after that text (0 if none).
 function C.read(ax, budget, opts)
   opts = opts or {}
   local deadline = ax.now() + budget
@@ -33,9 +37,6 @@ function C.read(ax, budget, opts)
 
   local title = ax.windowTitle(left())
   if title == nil and late() then return nil, "slow" end
-  for _, t in ipairs(opts.excludedTitles or {}) do
-    if title and title:find(t, 1, true) then return nil, "excluded title" end
-  end
 
   local el = ax.focusedElement(left())
   if not el and not late() then
@@ -44,42 +45,37 @@ function C.read(ax, budget, opts)
   end
   if not el then return nil, late() and "slow" or "no focused element" end
 
-  local classes = get(el, "AXDOMClassList")
-  if type(classes) == "table" then
-    for _, c in ipairs(classes) do
-      for _, code in ipairs(opts.codeClasses or {}) do
-        if type(c) == "string" and c:find(code, 1, true) then return nil, "code editor" end
-      end
-    end
+  -- Is this a field we handle? Remember the answer until the element or the title changes.
+  local cache = opts.cache
+  local verdict
+  if cache and cache.el and ax.same and ax.same(cache.el, el) and cache.title == title then
+    verdict = cache.verdict
+  else
+    verdict = C.classify(ax, el, title, opts, get, late)
+    if verdict == "slow" then return nil, "slow" end
+    if cache then cache.el, cache.title, cache.verdict = el, title, verdict end
   end
-  local desc = get(el, "AXDescription")
-  if type(desc) == "string" and desc:find("Editor content", 1, true) then return nil, "code editor" end
+  if verdict ~= "ok" then return nil, verdict end
 
   local range = get(el, "AXSelectedTextRange")
   if type(range) ~= "table" or range.location == nil then
     return nil, late() and "slow" or "not a text field"
   end
-
-  -- Only multi-line boxes (chat, notes, email bodies). Single-line fields (address bar,
-  -- search boxes, email, username) and combo boxes (Google's search box) are left alone.
-  local role = get(el, "AXRole")
-  if role == nil and late() then return nil, "slow" end
-  local subrole = get(el, "AXSubrole")
-  if not (role == "AXTextArea" or role == "AXWebArea") or subrole == "AXSearchField" then
-    return nil, "single-line field (" .. tostring(role) .. ")"
-  end
+  local selected = range.length or 0
 
   local loc = range.location
   if loc == 0 then
     local value = get(el, "AXValue")
     if type(value) ~= "string" then
       if late() then return nil, "slow" end
-      return ""
+      return "", nil, selected
     end
-    if not value:match("%S") then return R.START end                     -- empty field
+    if not value:match("%S") then return R.START, nil, selected end       -- empty field
     local total = get(el, "AXNumberOfCharacters") or utf8.len(value) or #value
-    if (range.length or 0) >= total then return R.START end              -- everything selected
-    return ""   -- some apps report 0 wherever the cursor is: don't guess
+    if selected >= total then return R.START, nil, selected end          -- everything selected
+    -- Some apps report 0 wherever the cursor is. Trust it only right after a jump to the start.
+    if opts.trustStart then return R.START, nil, selected end
+    return "", nil, selected
   end
 
   local start = math.max(0, loc - C.READ_CHARS)
@@ -88,13 +84,65 @@ function C.read(ax, budget, opts)
     local value = get(el, "AXValue")
     if type(value) ~= "string" then
       if late() then return nil, "slow" end
-      return ""
+      return "", nil, selected
     end
     text = R.utf16Sub(value, start, loc)
   end
   text = R.normalize(text)
   if start == 0 then text = R.START .. text end
-  return text
+  return text, nil, selected
+end
+
+--- The last `n` characters before the cursor, straight from the app, or nil if it can't say
+--- within `budget`. Used to double-check before deleting anything.
+function C.textBeforeCursor(ax, budget, n)
+  local deadline = ax.now() + budget
+  local function left() return math.max(0.01, deadline - ax.now()) end
+  local el = ax.focusedElement(left())
+  if not el then return nil end
+  local range = ax.attr(el, "AXSelectedTextRange", left())
+  if type(range) ~= "table" or range.location == nil or (range.length or 0) > 0 then return nil end
+  local loc = range.location
+  local start = math.max(0, loc - n)
+  local text = ax.param(el, "AXStringForRange", { location = start, length = loc - start }, left())
+  if type(text) ~= "string" then
+    local value = ax.attr(el, "AXValue", left())
+    if type(value) ~= "string" then return nil end
+    text = R.utf16Sub(value, start, loc)
+  end
+  return R.normalize(text)
+end
+
+--- "ok", "slow", or the reason to leave this field alone.
+function C.classify(ax, el, title, opts, get, late)
+  for _, t in ipairs(opts.excludedTitles or {}) do
+    if title and title:find(t, 1, true) then return "excluded title" end
+  end
+
+  local classes = get(el, "AXDOMClassList")
+  if type(classes) == "table" then
+    for _, c in ipairs(classes) do
+      for _, code in ipairs(opts.codeClasses or {}) do
+        if type(c) == "string" and c:find(code, 1, true) then return "code editor" end
+      end
+    end
+  end
+  local desc = get(el, "AXDescription")
+  if type(desc) == "string" and desc:find("Editor content", 1, true) then return "code editor" end
+
+  -- Only multi-line boxes (chat, notes, email bodies). Single-line fields (address bar,
+  -- search boxes, email, username) and combo boxes (Google's search box) are left alone.
+  local role = get(el, "AXRole")
+  if role == nil and late() then return "slow" end
+  local subrole = get(el, "AXSubrole")
+  if role == "AXTextArea" or role == "AXWebArea" then
+    if subrole == "AXSearchField" then return "single-line field (search)" end
+    return "ok"
+  end
+  if role == "AXTextField" or role == "AXComboBox" or role == "AXSearchField" then
+    return "single-line field (" .. role .. ")"
+  end
+  return "not a text field"
 end
 
 return C
