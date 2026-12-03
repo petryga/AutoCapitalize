@@ -44,10 +44,9 @@ local function typeInto(keys, context, opts)
     local ch = utf8.char(c)
     if ch == "\n" or ch == "\t" then
       apply(e:lineKey(ch), ch)
-      -- after Return/Tab the Spoon asks the app what's before the cursor
-      local line = box:match("[^\n]*$")
-      e:setContext(line == "" and "\n" or nil)
-      if line ~= "" then e:reset() e:setContext(R.START .. box) end
+      -- after Return/Tab the Spoon reads the field again
+      e:reset()
+      e:setContext(R.START .. box)
     elseif ch == "\b" then
       e:delete()
       box = dropChars(box, 1)
@@ -197,7 +196,19 @@ typed("for i in range", "loop: for i in range ", "Loop: for i in range ")
 
 ---------------------------------------------------------------------------
 -- Fifth review
-typed("U.S. then a starter", "in the U.S. we ", "In the U.S. We ")
+typed("U.S. then a common word", "in the U.S. we ", "In the U.S. we ")
 typed("U.S. mid-sentence", "the U.S. economy is", "The U.S. economy is")
 typed("undo a capital, then a digit ends it", "end. t\b5 ok. now", "End. 5 ok. Now")
 typed("mid-word letters untouched", "hello. wORLD", "Hello. WORLD")
+
+---------------------------------------------------------------------------
+-- Seventh review
+typed("code fence", "```\nhello. world\n```\nok. now", "```\nhello. world\n```\nOk. Now")
+typed("code fence in context", "x. then", "x. then", "\nsee\n```\nfoo\n")
+typed("p.m. if stays", "at 5 p.m. if that works ", "At 5 p.m. if that works ")
+typed("p.m. thanks", "at 5 p.m. thanks ", "At 5 p.m. Thanks ")
+typed("etc. if", "pens etc. if ", "Pens etc. If ")
+typed("semicolon prose keeps i fix", "done; i will ", "Done; I will ")
+typed("footnote keeps i fix", "see [1] i think ", "See [1] I think ")
+typed("checkbox", "- [x] done", "- [x] Done")
+typed("dialogue tag", '"what?" he said', '"What?" he said')

@@ -59,7 +59,7 @@ eq("everything selected", read({ field = textArea("old text", 0, 8) }), "\n")
 eq("cursor 0 in non-empty field", read({ field = textArea("text", 0) }), "")
 eq("CRLF and nbsp normalized", read({ field = textArea("a\r\nb.\u{00A0}", 6) }), "\na\nb. ")
 eq("emoji before cursor", read({ field = textArea("😀 hi. ", 7) }), "\n😀 hi. ")
-eq("web area", read({ field = { AXRole = "AXWebArea", AXValue = "x. ", AXSelectedTextRange = { location = 3, length = 0 } } }), "\nx. ")
+eq("editable web area", read({ field = { AXRole = "AXWebArea", AXEditableAncestor = {}, AXValue = "x. ", AXSelectedTextRange = { location = 3, length = 0 } } }), "\nx. ")
 
 -- long text: reads up to READ_CHARS before the cursor, without the start marker
 local long = string.rep("a", 300) .. ". "
@@ -192,3 +192,18 @@ eq("title: other case", C.titleHas("technical interview", "Interview"), true)
 eq("title: inside a word", C.titleHas("Karate class", "Karat"), false)
 eq("title: with a dot", C.titleHas("Board - draw.io", "draw.io"), true)
 eq("title: later match", C.titleHas("Karate and Karat test", "Karat"), true)
+
+---------------------------------------------------------------------------
+-- Seventh review
+eq("page that isn't editable", reason({ field = { AXRole = "AXWebArea", AXValue = "", AXSelectedTextRange = { location = 0, length = 0 } } }), "not a text field")
+local chat = textArea("", 0) chat.AXDOMClassList = { "message-inputarea" }
+eq("class containing inputarea is not Monaco", reason({ field = chat }), "text: \n")
+local mon = textArea("", 0) mon.AXDOMClassList = { "monaco-editor" }
+eq("monaco- class is a code editor", reason({ field = mon }), "code editor")
+do
+  local axT, callsT = fakeAX({ field = textArea("", 0), title = "LeetCode" })
+  eq("no titles to match: excluded title ignored", C.read(axT, 0.1, { codeClasses = {} }), "\n")
+  local askedTitle = false
+  for _, c in ipairs(callsT) do if c == "title" then askedTitle = true end end
+  eq("no titles to match: title not read", askedTitle, false)
+end

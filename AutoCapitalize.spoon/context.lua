@@ -35,8 +35,12 @@ function C.read(ax, budget, opts)
   local function late() return ax.now() >= deadline end
   local function get(el, name) return ax.attr(el, name, left()) end
 
-  local title = ax.windowTitle(left())
-  if title == nil and late() then return nil, "slow" end
+  -- The title matters only when there are titles to match (browsers): skip 3 calls otherwise.
+  local title
+  if opts.excludedTitles and #opts.excludedTitles > 0 then
+    title = ax.windowTitle(left())
+    if title == nil and late() then return nil, "slow" end
+  end
 
   local el = ax.focusedElement(left())
   if not el and not late() then
@@ -146,7 +150,10 @@ function C.classify(ax, el, title, opts, get, late)
   if type(classes) == "table" then
     for _, c in ipairs(classes) do
       for _, code in ipairs(opts.codeClasses or {}) do
-        if type(c) == "string" and c:find(code, 1, true) then return "code editor" end
+        -- the class itself, or one built on it ("monaco-editor"), not "message-inputarea"
+        if type(c) == "string" and (c == code or c:sub(1, #code + 1) == code .. "-") then
+          return "code editor"
+        end
       end
     end
   end
@@ -160,6 +167,11 @@ function C.classify(ax, el, title, opts, get, late)
   local subrole = get(el, "AXSubrole")
   if role == "AXTextArea" or role == "AXWebArea" then
     if subrole == "AXSearchField" then return "single-line field (search)" end
+    -- A web page itself is only a text box when it's editable; otherwise single-key
+    -- shortcuts (Gmail, YouTube, Vimium) would get capitals.
+    if role == "AXWebArea" and get(el, "AXEditableAncestor") == nil then
+      return late() and "slow" or "not a text field"
+    end
     return "ok"
   end
   if role == "AXTextField" or role == "AXComboBox" or role == "AXSearchField" then

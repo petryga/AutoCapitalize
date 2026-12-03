@@ -16,6 +16,18 @@ local E = {}
 E.__index = E
 
 local defaultStarters = R.toSet(R.sentenceStarters)
+local strongStarters = R.toSet(R.strongSentenceStarters)
+
+--- Is the cursor inside a ``` fenced block? Counts fence lines before the current line.
+local function fenceParity(text)
+  local n = 0
+  local lines = {}
+  for line in (text .. "\n"):gmatch("([^\n]*)\n") do lines[#lines + 1] = line end
+  for i = 1, #lines - 1 do
+    if lines[i]:match("^%s*```") then n = n + 1 end
+  end
+  return n % 2 == 1
+end
 
 local KEEP = 64  -- characters of context we keep (trimmed back to this at twice the size)
 
@@ -41,6 +53,7 @@ function E:reset()
   self.suppress = false -- you deleted our capital: leave the next letter as typed
   self.lastAuto = false -- the last key was a capital we added
   self.ticks = 0        -- backticks on the current line, mod 2 (1 = inside `inline code`)
+  self.fenced = false   -- inside a ``` fenced code block
   self.selection = 0    -- characters selected after the cursor (Delete removes them, not one)
   self.candidate = nil  -- word typed right after "etc. " / "p.m. ": capital if it starts a sentence
 end
@@ -55,10 +68,11 @@ function E:setContext(text, selection)
   self.buffer = text
   self.selection = selection or 0
   self.ticks = backtickParity(text)
+  self.fenced = fenceParity(text)
   self:trim()
 end
 
-function E:inCode() return self.ticks == 1 end
+function E:inCode() return self.ticks == 1 or self.fenced end
 
 function E:trim()
   if #self.buffer > KEEP * 8 then   -- bytes: cheap to check; at most 4 bytes per character
@@ -68,7 +82,12 @@ end
 
 function E:append(s)
   for _, c in utf8.codes(s) do
-    if c == 10 then self.ticks = 0 elseif c == 96 then self.ticks = 1 - self.ticks end
+    if c == 10 then
+      if (self.buffer:match("[^\n]*$") or ""):match("^%s*```") then self.fenced = not self.fenced end
+      self.ticks = 0
+    elseif c == 96 then
+      self.ticks = 1 - self.ticks
+    end
   end
   self.buffer = self.buffer .. s
   self:trim()
@@ -79,10 +98,12 @@ function E:finishWord(delimiter)
   local word, before = R.lastWord(self.buffer)
   local auto = self.pending and self.pending.text == word and self.pending or nil
   local candidate = self.candidate and self.candidate.text == word
+  local candidateAbbr = self.candidate and self.candidate.abbr
   self.pending, self.candidate = nil, nil
   -- "pens, paper, etc. then" -> "Then": a common sentence starter after etc. / a.m. / p.m.
   local codeLine = R.looksLikeCode(before)
   local starters = self.opts.sentenceStarters or defaultStarters
+  if candidate and candidateAbbr ~= "etc." then starters = strongStarters end
   if candidate and not codeLine and starters[word:lower()] then
     local first = word:sub(1, (utf8.offset(word, 2) or #word + 1) - 1)
     local upper = R.upperOf(first)
@@ -137,7 +158,7 @@ function E:char(ch)
   self.lastAuto = false
   local upper = R.upperOf(ch)
   -- Mid-word (after a letter or digit) it's never a sentence start: skip the checks.
-  local midWord = self.buffer:find("[%w_]$") ~= nil
+  local midWord = self.buffer:sub(-1):match("[%w_]") ~= nil
   if not upper then
     self.suppress = false   -- a digit or other non-letter: the undone capital is behind us
   elseif self.suppress then
@@ -151,9 +172,9 @@ function E:char(ch)
     self.lastAuto = true
     self:append(upper)
     return { upper = upper }
-  elseif not self:inCode()
-      and R.afterSentenceAbbreviation(self.buffer, self.opts.sentenceEndingAbbreviations) then
-    self.candidate = { text = "" }
+  elseif not self:inCode() then
+    local abbr = R.afterSentenceAbbreviation(self.buffer, self.opts.sentenceEndingAbbreviations)
+    if abbr then self.candidate = { text = "", abbr = abbr } end
   end
 
   if self.pending then self.pending.text = self.pending.text .. ch end

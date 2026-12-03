@@ -22,7 +22,7 @@ It's a free [Hammerspoon](https://www.hammerspoon.org) Spoon. It runs on your Ma
 | `- item` / `1) item` / `- [ ] task` | `- Item` / `1) Item` / `- [ ] Task` |
 | `so i think i'm right` | `so I think I'm right` |
 | `THe end` | `The end` |
-| `pens, paper, etc. then` / `at 5 p.m. thanks` / `in the U.S. we` | `etc. Then` / `p.m. Thanks` / `U.S. We`: a common sentence start after these |
+| `pens, paper, etc. then` / `at 5 p.m. thanks` | `etc. Then` / `p.m. Thanks`: a word that usually starts a sentence (after a.m., p.m., U.S. and U.K. only a few: thanks, please, however, also, see, next) |
 | `ł`, `é`, `ü`, `я`, `ω` at a sentence start | `Ł`, `É`, `Ü`, `Я`, `Ω` |
 
 And what it leaves alone:
@@ -35,8 +35,10 @@ And what it leaves alone:
 | `end. iPhone` / `end. iphone` / `end. ebay` / `end. npm` | `iPhone` / `iPhone` / `eBay` / `npm`: written as they should be |
 | `end. john@gmail.com` / `end. https://…` / `end. www.…` | email and web addresses |
 | `end. readme.md` / `end. example.com` | file names and domains |
-| `` `foo. bar` `` | anything inside inline code |
-| `arr[i]`, `for (i, j)`, `x = i`, `(i)` | on a line that looks like code, words stay as typed |
+| `` `foo. bar` `` / a ```` ``` ```` fenced block | anything inside inline code or a code block |
+| `"what?" he said` | lowercase after a question or exclamation in quotes |
+| `at 5 p.m. if that works` | lowercase: not a sentence start |
+| `arr[i]`, `for (i, j)`, `x = i`, `f()`, `(i)` | on a line that looks like code, words stay as typed (a semicolon in prose or `see [1]` doesn't count) |
 | `IDs`, `OSes`, `DJing`, `MCed`, `GBps`, `MHz`, `AAA`, `OAuth`, `XPath` | real acronyms and names, not typos |
 
 ### Undo a capital
@@ -49,7 +51,8 @@ If it capitalizes something you didn't want, press **Delete** right after it and
 - **API and database tools:** Postman, Insomnia, Bruno, Paw/RapidAPI, TablePlus, DBeaver, Sequel Ace, Postico, MongoDB Compass, Beekeeper Studio, pgAdmin, RedisInsight and more.
 - **Code editors inside web pages and apps** (Monaco, CodeMirror, Ace, xterm): the GitHub web editor, the DevTools console, CodePen, terminals in the browser. Obsidian is the exception: its note editor is built on CodeMirror, so it stays on there (see `proseApps`).
 - **Indented lines:** a line that starts with spaces or a tab is most likely code, so its first letter stays as typed.
-- **Websites where capitals get in the way:** Google Docs, Sheets and Slides (Docs has its own setting), Colab, Jupyter, vscode.dev, github.dev, CodeSandbox, Replit, LeetCode, HackerRank, CoderPad, CodeSignal, NeetCode, Codewars, Exercism.
+- **Websites where capitals get in the way:** Google Docs, Sheets and Slides (Docs has its own setting), Colab, Jupyter, vscode.dev, github.dev, CodeSandbox, Replit, LeetCode, HackerRank, CoderPad, CodeSignal, NeetCode, Codewars, Exercism. Titles are checked only in browsers, so a Slack channel called "leetcode" isn't affected.
+- **Web pages that aren't text boxes:** keys typed on a page (Gmail and YouTube shortcuts, Vimium) are left alone.
 - **Coding tests, interview tools and whiteboards:** Codility, HackerEarth, Coderbyte, TestDome, Karat, Woven, CodeInterview, StrataScratch, DataLemur, interviewing.io, HireVue, Excalidraw, Miro, FigJam, draw.io.
 - **Single-line fields:** the browser address bar, Google search, search boxes, email and username fields. Only multi-line boxes (chats, notes, email bodies) are capitalized.
 - **Password fields:** macOS hides them from every app.
@@ -122,6 +125,7 @@ table.insert(ac.excludedApps, "com.example.MyEditor")
 table.insert(ac.excludedApps, "com.example.*")
 
 -- Leave more browser tabs alone (a whole word or phrase in the window title, any case)
+-- Titles are checked in Chromium browsers and in the apps listed in ac.browsers
 table.insert(ac.excludedTitles, "Overleaf")
 
 -- Words that start lowercase, written exactly like this at the start of a sentence

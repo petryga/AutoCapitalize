@@ -17,7 +17,7 @@ R.closers = { '"', "'", ")", "]", "}", "”", "’", "»" }
 R.defaultAbbreviations = {
   "e.g.", "i.e.", "etc.", "vs.", "approx.", "a.m.", "p.m.", "cf.", "viz.",
   "mr.", "mrs.", "ms.", "dr.", "prof.", "jr.", "sr.", "st.",
-  "inc.", "ltd.", "dept.", "ph.d.", "al.", "u.s.", "u.k.",
+  "inc.", "ltd.", "dept.", "ph.d.", "u.s.", "u.k.",
 }
 
 --- Abbreviations that often end a sentence too ("Bring pens, paper, etc. Then leave").
@@ -25,6 +25,10 @@ R.defaultAbbreviations = {
 R.sentenceEndingAbbreviations = { "etc.", "a.m.", "p.m.", "u.s.", "u.k." }
 
 --- Words that usually start a sentence. Used only after sentenceEndingAbbreviations.
+--- After "a.m.", "p.m.", "U.S." and "U.K." only these start a sentence: "at 5 p.m. if that
+--- works" stays lowercase.
+R.strongSentenceStarters = { "thanks", "thank", "please", "however", "also", "see", "next" }
+
 R.sentenceStarters = {
   "the", "then", "thanks", "thank", "we", "it", "this", "that", "these", "those", "they",
   "there", "but", "so", "see", "please", "also", "however", "now", "next", "my", "our",
@@ -61,6 +65,8 @@ local I_TRIGGERS = { [" "] = true, [","] = true, ["'"] = true, ["’"] = true, [
 -- Helpers
 
 local function endsWith(s, suffix) return suffix ~= "" and s:sub(-#suffix) == suffix end
+
+local QUOTE_CLOSERS = { '"', "'", "”", "’", "»" }
 
 local function stripSuffixes(s, list)
   local changed = true
@@ -129,10 +135,21 @@ end
 
 --- Does the current line look like code? Then words are never rewritten on it (a variable
 --- called "i" stays "i"). Sentence starts are still capitalized.
+--- Prose with a semicolon or "see [1]" doesn't count; "arr[i]", "x = 1", "f()", "a -> b" do.
+local CODE_SIGNS = {
+  "[%w_%]%)]%[",        -- indexing: arr[i], m[k][j]
+  "%(%)",               -- f()
+  "[%-=]>", "[=!<>]=",  -- -> => == != <= >=
+  "[%w_%)%]] *=[^=>]", "[%w_%)%]] *=$", -- x = 1, x=y
+  ";$", ";%S",          -- a semicolon at the end of the line or followed by code
+  "[{}]",
+}
 function R.looksLikeCode(buf)
   local line = buf:match("[^\n]*$") or ""
-  return line:find("[=;{}%[%]<>]") ~= nil or line:find("()", 1, true) ~= nil
-      or line:find("->", 1, true) ~= nil
+  for _, p in ipairs(CODE_SIGNS) do
+    if line:find(p) then return true end
+  end
+  return false
 end
 
 --- Is the cursor inside `inline code` on the current line? (odd number of backticks)
@@ -156,6 +173,8 @@ function R.shouldCapitalize(buf, opts)
   if inCode == nil then inCode = R.insideInlineCode(buf) end
   if inCode then return false end
 
+  -- "- [x": a checkbox being filled in, not the start of an item
+  if buf:match("\n[ \t]*[-%*%+][ \t]+%[$") then return false end
   local s = stripSuffixes(buf, R.openers)          -- '. "hello' and '. (hello'
   local t = s:gsub(" +$", "")
   -- Start of the field or a line. Not after indentation: an indented line is most likely code
@@ -172,8 +191,11 @@ function R.shouldCapitalize(buf, opts)
   end
 
   if #t == #s then return false end                 -- need a space after the punctuation
+  local inner = stripSuffixes(t, QUOTE_CLOSERS)
+  local quoted = #inner < #t
   t = stripSuffixes(t, R.closers)                   -- 'said "hi." then'
   if not t:match("[%.!%?]$") then return false end
+  if quoted and t:match("[!%?]$") then return false end  -- '"what?" he said': a dialogue tag
   if t:match("%.%.$") then return false end         -- "..." ellipsis
   local lower = t:lower()
   for abbr in pairs(abbreviations) do
@@ -186,6 +208,7 @@ function R.shouldCapitalize(buf, opts)
 end
 
 --- Does the text end with one of the abbreviations that often end a sentence, then a space?
+--- Returns that abbreviation (lowercase), or false.
 --- ("pens, paper, etc. " -> true). The next word decides: see R.sentenceStarters.
 function R.afterSentenceAbbreviation(buf, list)
   local t = buf:gsub(NBSP, " ")
@@ -195,7 +218,7 @@ function R.afterSentenceAbbreviation(buf, list)
   for _, abbr in ipairs(list or R.sentenceEndingAbbreviations) do
     if endsWith(lower, abbr) then
       local prev = lower:sub(-#abbr - 1, -#abbr - 1)
-      if prev == "" or not prev:match("[%w_]") then return true end
+      if prev == "" or not prev:match("[%w_]") then return abbr end
     end
   end
   return false

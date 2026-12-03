@@ -69,6 +69,14 @@ obj.excludedTitles = {
 obj.codeClasses = { "inputarea", "monaco", "cm-content", "cm-editor", "CodeMirror", "ace_text-input",
                     "xterm" }
 
+--- AutoCapitalize.browsers
+--- Variable
+--- Apps whose window title is the web page's title, so excludedTitles applies to them.
+--- Chromium browsers (Chrome, Edge, Brave, Arc, Vivaldi, Opera...) are always included.
+obj.browsers = { "com.apple.Safari", "com.apple.SafariTechnologyPreview", "org.mozilla.firefox",
+                 "org.mozilla.firefoxdeveloperedition", "org.mozilla.nightly", "app.zen-browser.zen",
+                 "com.kagi.kagimacOS" }
+
 --- AutoCapitalize.proseApps
 --- Variable
 --- Apps whose editor uses code-editor building blocks for normal writing (Obsidian uses
@@ -156,6 +164,9 @@ local chromiumApps = {
   ["com.google.Chrome"] = true, ["com.google.Chrome.beta"] = true, ["com.google.Chrome.canary"] = true,
   ["com.brave.Browser"] = true, ["com.microsoft.edgemac"] = true, ["company.thebrowser.Browser"] = true,
   ["org.chromium.Chromium"] = true, ["com.vivaldi.Vivaldi"] = true, ["com.operasoftware.Opera"] = true,
+  ["com.google.Chrome.dev"] = true, ["com.brave.Browser.beta"] = true, ["com.brave.Browser.nightly"] = true,
+  ["com.microsoft.edgemac.Beta"] = true, ["com.microsoft.edgemac.Dev"] = true,
+  ["com.microsoft.edgemac.Canary"] = true, ["company.thebrowser.dia"] = true, ["ai.perplexity.comet"] = true,
 }
 
 local function keySet(names)
@@ -241,9 +252,13 @@ local ax = {
 }
 
 local function readContext(budget)
-  local prose = sets.prose and sets.prose[S.frontID or ""]
+  local id = S.frontID or ""
+  local prose = sets.prose and sets.prose[id]
+  -- Window titles name the web page only in browsers. Elsewhere ("leetcode" as a Slack
+  -- channel, "Miro" in an email subject) they'd switch it off by accident.
+  local browser = chromiumApps[id] or (sets.browsers and sets.browsers[id])
   return Context.read(ax, budget, {
-    excludedTitles = obj.excludedTitles, codeClasses = prose and {} or obj.codeClasses,
+    excludedTitles = browser and obj.excludedTitles or nil, codeClasses = prose and {} or obj.codeClasses,
     trustStart = S.trustStart, cache = S.fieldCache,
   })
 end
@@ -360,10 +375,16 @@ local function perform(action, event, flags)
   -- Before deleting anything, check with the app that the text before the cursor really ends
   -- with the word we're about to replace. If it doesn't, or the app can't say, leave it alone.
   local n = utf8.len(action.old) + 1
-  local ok, actual = pcall(Context.textBeforeCursor, ax, TAP_BUDGET, n)
   local expected = action.old
-  if not ok or type(actual) ~= "string" or actual:sub(-#expected) ~= expected
-     or (utf8.len(actual) == n and R.isWordChar(actual:sub(1, utf8.offset(actual, 2) - 1))) then
+  local function matches()
+    local ok, actual = pcall(Context.textBeforeCursor, ax, TAP_BUDGET / 2, n)
+    return ok and type(actual) == "string" and actual:sub(-#expected) == expected
+       and not (utf8.len(actual) == n and R.isWordChar(actual:sub(1, utf8.offset(actual, 2) - 1)))
+  end
+  -- When typing fast the app may not have shown the last letters yet: look once more.
+  local good = matches()
+  if not good then hs.timer.usleep(30000) good = matches() end
+  if not good then
     log("skipped rewrite of '" .. action.old .. "': the field doesn't match")
     reset(0.1)
     return false
@@ -531,6 +552,7 @@ function obj:start()
   end
   sets.disabled = R.toSet(disabledList())
   sets.prose = R.toSet(self.proseApps or {})
+  sets.browsers = R.toSet(self.browsers or {})
   S.engine = Engine.new({
     abbreviations = R.toSet(self.abbreviations, true),
     lowercaseWords = R.toCaseMap(self.lowercaseWords),
@@ -584,7 +606,6 @@ function obj:start()
     if S.enabled then S.resumeAt = nil hs.settings.clear(SETTINGS_RESUME)
     else self:_scheduleResume() end
   end
-
 
   if self.showMenubar then
     self._menubar = hs.menubar.new()
