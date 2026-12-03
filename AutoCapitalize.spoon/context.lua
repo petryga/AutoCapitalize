@@ -7,6 +7,7 @@
 --- ax.expose()                       ask the front app to share its text (Chrome, Electron)
 --- ax.attr(el, name, timeout)        an attribute value, or nil
 --- ax.param(el, name, arg, timeout)  a parameterized attribute value, or nil
+--- ax.pageURL(el, timeout)           (optional) address of the web page holding el, or nil
 ---
 --- An app that doesn't answer in time makes a call return nil, like a missing value.
 --- A nil after the deadline counts as "slow"; a nil before it as "not there".
@@ -37,7 +38,7 @@ function C.read(ax, budget, opts)
 
   -- The title matters only when there are titles to match (browsers): skip 3 calls otherwise.
   local title
-  if opts.excludedTitles and #opts.excludedTitles > 0 then
+  if (opts.excludedTitles and #opts.excludedTitles > 0) or opts.onlySites then
     title = ax.windowTitle(left())
     if title == nil and late() then return nil, "slow" end
   end
@@ -56,7 +57,7 @@ function C.read(ax, budget, opts)
     verdict = cache.verdict
   else
     local unsure
-    verdict, unsure = C.classify(ax, el, title, opts, get, late)
+    verdict, unsure = C.classify(ax, el, title, opts, get, late, left)
     if verdict == "slow" then return nil, "slow" end
     -- a missing role may be a hiccup: don't remember that answer
     if cache and not unsure then cache.el, cache.title, cache.verdict = el, title, verdict end
@@ -140,8 +141,39 @@ function C.titleHas(title, entry)
   end
 end
 
+--- Does a page address belong to one of `sites`? An entry is a domain ("linkedin.com" also
+--- matches "www.linkedin.com") or a domain and path ("google.com/calendar").
+function C.siteMatches(url, sites)
+  local host, path = url:lower():match("^%a[%w+.-]*://([^/?#]*)([^?#]*)")
+  if not host then return false end
+  host = host:gsub("^.*@", ""):gsub(":%d+$", "")
+  for _, entry in ipairs(sites) do
+    local e = entry:lower()
+    local eHost, ePath = e:match("^([^/]+)(.*)$")
+    if eHost and (host == eHost or host:sub(-#eHost - 1) == "." .. eHost)
+       and (ePath == "" or path:sub(1, #ePath) == ePath) then
+      return true
+    end
+  end
+  return false
+end
+
+--- In a browser with a list of sites: "ok" if the page is on it, else a reason.
+--- Uses the page address; if the browser won't give one, the window title (opts.onlyTitles).
+function C.onAllowedSite(ax, el, title, opts, late, left)
+  local url = ax.pageURL and ax.pageURL(el, left and left() or 0.1)
+  if type(url) == "string" and url ~= "" then
+    return C.siteMatches(url, opts.onlySites) and "ok" or "site not on the list"
+  end
+  if late() then return "slow" end
+  for _, t in ipairs(opts.onlyTitles or {}) do
+    if title and C.titleHas(title, t) then return "ok" end
+  end
+  return "site not on the list"
+end
+
 --- "ok", "slow", or the reason to leave this field alone.
-function C.classify(ax, el, title, opts, get, late)
+function C.classify(ax, el, title, opts, get, late, left)
   for _, t in ipairs(opts.excludedTitles or {}) do
     if title and C.titleHas(title, t) then return "excluded title" end
   end
@@ -172,6 +204,7 @@ function C.classify(ax, el, title, opts, get, late)
     if role == "AXWebArea" and get(el, "AXEditableAncestor") == nil then
       return late() and "slow" or "not a text field"
     end
+    if opts.onlySites then return C.onAllowedSite(ax, el, title, opts, late, left) end
     return "ok"
   end
   if role == "AXTextField" or role == "AXComboBox" or role == "AXSearchField" then

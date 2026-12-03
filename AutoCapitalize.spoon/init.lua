@@ -25,6 +25,39 @@ obj.rules = R
 ---------------------------------------------------------------------------
 -- Settings (change these before calling :start())
 
+--- AutoCapitalize.everywhere
+--- Variable
+--- false (default): capitalize only in onlyApps and, in browsers, on onlySites.
+--- true: capitalize in every app except excludedApps and excludedTitles.
+obj.everywhere = false
+
+--- AutoCapitalize.onlyApps
+--- Variable
+--- Bundle IDs of the apps to capitalize in (when everywhere is false).
+obj.onlyApps = {
+  "com.tinyspeck.slackmacgap",  -- Slack
+  "us.zoom.xos",                -- Zoom
+  "notion.id",                  -- Notion
+}
+
+--- AutoCapitalize.onlySites
+--- Variable
+--- Web sites to capitalize on in a browser (when everywhere is false): a domain, which also
+--- covers its subdomains, or a domain and path.
+obj.onlySites = {
+  "linkedin.com", "meet.google.com", "wellfound.com", "workatastartup.com",
+  "notion.so", "notion.com",
+  -- job application forms
+  "greenhouse.io", "lever.co", "ashbyhq.com", "workable.com",
+}
+
+--- AutoCapitalize.onlyTitles
+--- Variable
+--- If a browser won't say which page it's on, words in the window title that mean the page is
+--- on the list (whole words, any case).
+obj.onlyTitles = { "LinkedIn", "Google Meet", "Wellfound", "Work at a Startup", "Notion",
+                   "Job Application for" }
+
 --- AutoCapitalize.excludedApps
 --- Variable
 --- Bundle IDs of apps to leave alone. An entry ending in "*" matches every ID that starts with it.
@@ -248,6 +281,21 @@ local ax = {
   expose = function() exposeText(hs.application.frontmostApplication()) end,
   attr = function(el, name, timeout) return timed(el, timeout):attributeValue(name) end,
   same = function(a, b) return a == b end,
+  -- the page's address: walk up from the field to its web area (a few steps)
+  pageURL = function(el, timeout)
+    local node = el
+    for _ = 1, 25 do
+      if not node then return nil end
+      timed(node, timeout or 0.1)
+      if node:attributeValue("AXRole") == "AXWebArea" then
+        local url = node:attributeValue("AXURL")
+        if type(url) == "table" then url = url.url end
+        return type(url) == "string" and url or nil
+      end
+      node = node:attributeValue("AXParent")
+    end
+    return nil
+  end,
   param = function(el, name, arg, timeout) return timed(el, timeout):parameterizedAttributeValue(name, arg) end,
 }
 
@@ -257,8 +305,10 @@ local function readContext(budget)
   -- Window titles name the web page only in browsers. Elsewhere ("leetcode" as a Slack
   -- channel, "Miro" in an email subject) they'd switch it off by accident.
   local browser = chromiumApps[id] or (sets.browsers and sets.browsers[id])
+  local only = browser and not obj.everywhere
   return Context.read(ax, budget, {
     excludedTitles = browser and obj.excludedTitles or nil, codeClasses = prose and {} or obj.codeClasses,
+    onlySites = only and obj.onlySites or nil, onlyTitles = only and obj.onlyTitles or nil,
     trustStart = S.trustStart, cache = S.fieldCache,
   })
 end
@@ -273,7 +323,7 @@ end
 --- app is slow, so the read is sure to include everything typed meanwhile).
 local appExcluded, usingIME, prefetch   -- defined below; reset needs them
 -- Reasons that won't change until the focus or the title does (others may be a hiccup).
-local DEFINITE = { ["code editor"] = true, ["excluded title"] = true }
+local DEFINITE = { ["code editor"] = true, ["excluded title"] = true, ["site not on the list"] = true }
 
 local function reset(delay, waitForPause, trustStart)
   if S.engine then S.engine:reset() end
@@ -320,6 +370,13 @@ function appExcluded(bundleID)
   local cached = S.excludedCache[bundleID]
   if cached ~= nil then return cached end
   if not sets.apps then return false end
+  if not obj.everywhere then
+    -- only the listed apps, and browsers (where the site decides)
+    local allowed = sets.onlyApps[bundleID] or chromiumApps[bundleID] or sets.browsers[bundleID]
+    local excluded = not allowed or sets.disabled[bundleID] and true or false
+    S.excludedCache[bundleID] = excluded
+    return excluded
+  end
   local excluded = (sets.disabled[bundleID] or sets.apps[bundleID]) and true or false
   if not excluded then
     for _, prefix in ipairs(sets.appPrefixes) do
@@ -510,7 +567,8 @@ local function menuItems()
     if sets.disabled[id] then
       items[#items + 1] = { title = "Turn back on in " .. app:name(), fn = function() setDisabled(id, false) end }
     elseif appExcluded(id) then
-      items[#items + 1] = { title = "Always off in " .. app:name(), disabled = true }
+      items[#items + 1] = { title = (obj.everywhere and "Always off in " or "Not on the list: ")
+                                     .. app:name(), disabled = true }
     else
       items[#items + 1] = { title = "Turn off in " .. app:name(), fn = function() setDisabled(id, true) end }
     end
@@ -553,6 +611,7 @@ function obj:start()
   sets.disabled = R.toSet(disabledList())
   sets.prose = R.toSet(self.proseApps or {})
   sets.browsers = R.toSet(self.browsers or {})
+  sets.onlyApps = R.toSet(self.onlyApps or {})
   S.engine = Engine.new({
     abbreviations = R.toSet(self.abbreviations, true),
     lowercaseWords = R.toCaseMap(self.lowercaseWords),

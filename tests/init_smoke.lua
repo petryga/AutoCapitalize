@@ -24,10 +24,21 @@ T.reset()
 local okP, errP = pcall(T.prefetch, T.state.generation)
 eq("background read runs", okP and "ok" or tostring(errP), "ok")
 
--- excluded apps
-eq("Terminal excluded", T.appExcluded("com.apple.Terminal"), true)
-eq("JetBrains prefix excluded", T.appExcluded("com.jetbrains.intellij"), true)
-eq("Notes not excluded", T.appExcluded("com.apple.Notes"), false)
+-- only the listed apps and browsers (the default)
+eq("only: Slack on", T.appExcluded("com.tinyspeck.slackmacgap"), false)
+eq("only: Chrome on (site decides)", T.appExcluded("com.google.Chrome"), false)
+eq("only: Firefox on (site decides)", T.appExcluded("org.mozilla.firefox"), false)
+eq("only: Terminal off", T.appExcluded("com.apple.Terminal"), true)
+eq("only: Notes off", T.appExcluded("com.apple.Notes"), true)
+
+-- everywhere mode: the exclusion lists
+o.everywhere = true
+T.state.excludedCache = {}
+eq("everywhere: Terminal excluded", T.appExcluded("com.apple.Terminal"), true)
+eq("everywhere: JetBrains prefix excluded", T.appExcluded("com.jetbrains.intellij"), true)
+eq("everywhere: Notes on", T.appExcluded("com.apple.Notes"), false)
+o.everywhere = false
+T.state.excludedCache = {}
 
 -- a key press goes through the handler without errors (the letter isn't posted anywhere)
 T.reset()

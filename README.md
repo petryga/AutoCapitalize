@@ -1,13 +1,13 @@
 # AutoCapitalize
 
-Capitalizes the first letter of every sentence as you type, in any Mac app, the way your phone does.
+Capitalizes the first letter of every sentence as you type, the way your phone does, in the Mac apps and websites where macOS doesn't.
 
 ```
 you type:   hello world. this works in slack too! and in notes
 you get:    Hello world. This works in slack too! And in notes
 ```
 
-macOS only capitalizes sentences in some native apps. AutoCapitalize does it everywhere you write sentences: Slack, Discord, Notion, Claude, WhatsApp, Google Meet chat, Gmail, Notes, Mail. It stays out of the places where a capital letter gets in the way: terminals, code editors, database and API tools, search boxes, address bars and login fields.
+macOS capitalizes sentences in its own apps (Mail, Notes, Messages) but not in Slack, Zoom, Notion or most web pages in Chrome and Firefox. AutoCapitalize fills that gap, only in the places you list: out of the box, Slack, Zoom, Notion, LinkedIn, Google Meet, Wellfound, Work at a Startup and job application forms. Everywhere else it does nothing, so it can't get in the way in a terminal, a code editor or a coding test.
 
 It's a free [Hammerspoon](https://www.hammerspoon.org) Spoon. It runs on your Mac and never sends anything anywhere.
 
@@ -45,7 +45,18 @@ And what it leaves alone:
 
 If it capitalizes something you didn't want, press **Delete** right after it and type the letter again. It stays lowercase.
 
+### Where it works
+
+By default, only in:
+
+- **Apps:** Slack, Zoom, Notion (`onlyApps`).
+- **Websites, in any browser:** LinkedIn, Google Meet, Wellfound, Work at a Startup, Notion, and application forms on Greenhouse, Lever, Ashby and Workable (`onlySites`). It goes by the page's address, so `linkedin.com` covers every LinkedIn page and `www.linkedin.com`. If a browser won't share the address, it goes by the window title (`onlyTitles`).
+
+Add your own in [Settings](#settings). To have it work everywhere instead, set `everywhere = true`. Then it works in every app except the ones below.
+
 ### Where it stays off
+
+In the places you list, it still leaves these alone. With `everywhere = true`, it also skips these apps and sites:
 
 - **Terminals, code editors and IDEs:** Terminal, iTerm2, Warp, Ghostty, kitty, Alacritty, WezTerm, VS Code, Cursor, Windsurf, Zed, Xcode, all JetBrains IDEs, Sublime Text, Nova, BBEdit and more.
 - **API and database tools:** Postman, Insomnia, Bruno, Paw/RapidAPI, TablePlus, DBeaver, Sequel Ace, Postico, MongoDB Compass, Beekeeper Studio, pgAdmin, RedisInsight and more.
@@ -120,7 +131,14 @@ Change settings between `hs.loadSpoon` and `:start()`:
 hs.loadSpoon("AutoCapitalize")
 local ac = spoon.AutoCapitalize
 
--- Leave more apps alone (bundle IDs; "*" at the end matches a prefix)
+-- Capitalize in more apps (bundle IDs) and on more websites (domain, or domain/path)
+table.insert(ac.onlyApps, "com.hnc.Discord")
+table.insert(ac.onlySites, "mail.google.com")
+
+-- Or everywhere, except the apps and sites listed in init.lua
+ac.everywhere = true
+
+-- With everywhere = true: leave more apps alone (bundle IDs; "*" at the end matches a prefix)
 table.insert(ac.excludedApps, "com.example.MyEditor")
 table.insert(ac.excludedApps, "com.example.*")
 

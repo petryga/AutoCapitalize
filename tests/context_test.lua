@@ -207,3 +207,26 @@ do
   for _, c in ipairs(callsT) do if c == "title" then askedTitle = true end end
   eq("no titles to match: title not read", askedTitle, false)
 end
+
+---------------------------------------------------------------------------
+-- Only the listed sites
+local sites = { "linkedin.com", "meet.google.com", "greenhouse.io", "google.com/calendar" }
+eq("site: www", C.siteMatches("https://www.linkedin.com/messaging/", sites), true)
+eq("site: subdomain", C.siteMatches("https://job-boards.greenhouse.io/acme/jobs/1", sites), true)
+eq("site: exact host", C.siteMatches("https://meet.google.com/abc-defg-hij", sites), true)
+eq("site: other google page", C.siteMatches("https://mail.google.com/mail/u/0", sites), false)
+eq("site: path entry", C.siteMatches("https://www.google.com/calendar/r", sites), true)
+eq("site: lookalike", C.siteMatches("https://notlinkedin.com/", sites), false)
+eq("site: in the path only", C.siteMatches("https://evil.com/linkedin.com", sites), false)
+eq("site: port", C.siteMatches("http://localhost:3000/", { "localhost" }), true)
+
+local function siteRead(url, title)
+  local axS = fakeAX({ field = textArea("", 0), title = title or "Page" })
+  axS.pageURL = function() return url end
+  local text, why = C.read(axS, 0.1, { onlySites = sites, onlyTitles = { "LinkedIn" } })
+  return text or why
+end
+eq("only sites: listed page", siteRead("https://www.linkedin.com/feed/"), "\n")
+eq("only sites: other page", siteRead("https://news.ycombinator.com/"), "site not on the list")
+eq("only sites: no address, title matches", siteRead(nil, "Messaging | LinkedIn"), "\n")
+eq("only sites: no address, other title", siteRead(nil, "Hacker News"), "site not on the list")
