@@ -273,11 +273,11 @@ local function exposeText(app)
     return
   end
   if S.exposed[pid] then return end
-  -- Electron apps (Slack, Notion): errors come back as values, so read the setting back and
-  -- count it done only when it stuck. An app that's still starting up is asked again on the
-  -- next switch to it.
-  pcall(ae.setAttributeValue, ae, "AXManualAccessibility", true)
-  if ae:attributeValue("AXManualAccessibility") == true then S.exposed[pid] = true end
+  -- Electron apps (Slack, Notion): a failed set returns nil and an error (it doesn't raise),
+  -- so go by what it returns. Reading the value back doesn't work: Slack accepts the set but
+  -- still reports false. An app that refused (still starting up) is asked again next time.
+  local ok2, result = pcall(ae.setAttributeValue, ae, "AXManualAccessibility", true)
+  if ok2 and result then S.exposed[pid] = true end
 end
 
 local function timed(el, timeout) el:setTimeout(timeout) return el end

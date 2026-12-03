@@ -52,7 +52,7 @@ By default, only in:
 - **Apps:** Slack, Zoom, Notion (`onlyApps`).
 - **Websites, in any browser:** LinkedIn, Google Meet, Wellfound, Work at a Startup, Notion, and application forms on Greenhouse, Lever, Ashby and Workable (`onlySites`). It goes by the page's address, so `linkedin.com` covers every LinkedIn page and `www.linkedin.com`. If a browser won't share the address, it goes by the window title (`onlyTitles`).
 
-Add your own in [Settings](#settings). To have it work everywhere instead, set `everywhere = true`. Then it works in every app except the ones below.
+Add your own in [Settings](#settings), or from the menu bar. To remove one of the built-in sites, take it out of `onlySites` in your config (the menu only removes sites you added there). To have it work everywhere instead, set `everywhere = true`. Then it works in every app except the ones below.
 
 ### Where it stays off
 
