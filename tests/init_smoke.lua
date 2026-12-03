@@ -30,6 +30,7 @@ eq("only: Chrome on (site decides)", T.appExcluded("com.google.Chrome"), false)
 eq("only: Firefox on (site decides)", T.appExcluded("org.mozilla.firefox"), false)
 eq("only: Terminal off", T.appExcluded("com.apple.Terminal"), true)
 eq("only: Notes off", T.appExcluded("com.apple.Notes"), true)
+eq("only: no bundle ID off", T.appExcluded(nil), true)
 
 -- everywhere mode: the exclusion lists
 o.everywhere = true

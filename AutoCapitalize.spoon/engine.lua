@@ -16,7 +16,7 @@ local E = {}
 E.__index = E
 
 local defaultStarters = R.toSet(R.sentenceStarters)
-local strongStarters = R.toSet(R.strongSentenceStarters)
+local defaultStrong = R.toSet(R.strongSentenceStarters)
 
 --- Is the cursor inside a ``` fenced block? Counts fence lines before the current line.
 local function fenceParity(text)
@@ -103,7 +103,7 @@ function E:finishWord(delimiter)
   -- "pens, paper, etc. then" -> "Then": a common sentence starter after etc. / a.m. / p.m.
   local codeLine = R.looksLikeCode(before)
   local starters = self.opts.sentenceStarters or defaultStarters
-  if candidate and candidateAbbr ~= "etc." then starters = strongStarters end
+  if candidate and candidateAbbr ~= "etc." then starters = self.opts.strongStarters or defaultStrong end
   if candidate and not codeLine and starters[word:lower()] then
     local first = word:sub(1, (utf8.offset(word, 2) or #word + 1) - 1)
     local upper = R.upperOf(first)

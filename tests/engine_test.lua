@@ -212,3 +212,7 @@ typed("semicolon prose keeps i fix", "done; i will ", "Done; I will ")
 typed("footnote keeps i fix", "see [1] i think ", "See [1] I think ")
 typed("checkbox", "- [x] done", "- [x] Done")
 typed("dialogue tag", '"what?" he said', '"What?" he said')
+
+typed("p.m. next stays", "meet at 3 p.m. next tuesday ", "Meet at 3 p.m. next tuesday ")
+-- a long code block: the opening fence is far back, but still seen
+typed("long code block", "x. now", "x. now", "\n```\n" .. string.rep("code line here\n", 40))

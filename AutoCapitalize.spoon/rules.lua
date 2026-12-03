@@ -27,7 +27,7 @@ R.sentenceEndingAbbreviations = { "etc.", "a.m.", "p.m.", "u.s.", "u.k." }
 --- Words that usually start a sentence. Used only after sentenceEndingAbbreviations.
 --- After "a.m.", "p.m.", "U.S." and "U.K." only these start a sentence: "at 5 p.m. if that
 --- works" stays lowercase.
-R.strongSentenceStarters = { "thanks", "thank", "please", "however", "also", "see", "next" }
+R.strongSentenceStarters = { "thanks", "thank", "please", "however", "also" }
 
 R.sentenceStarters = {
   "the", "then", "thanks", "thank", "we", "it", "this", "that", "these", "those", "they",

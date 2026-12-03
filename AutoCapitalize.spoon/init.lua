@@ -1,10 +1,10 @@
 --- === AutoCapitalize ===
 ---
---- Capitalizes the first letter of every sentence as you type, in any Mac app.
+--- Capitalizes the first letter of every sentence as you type, in the apps and websites you
+--- list (onlyApps, onlySites), or everywhere except a list of exclusions (everywhere = true).
 ---
---- Works in chat boxes, notes and email bodies, including Chrome and Electron apps
---- (Slack, Discord, Notion, Claude). Stays out of terminals, code editors, search boxes,
---- address bars and single-line fields.
+--- Works in chat boxes, notes and email bodies, including Chrome and Electron apps.
+--- Stays out of search boxes, address bars, single-line fields and code editors.
 ---
 --- Download: https://github.com/petryga/AutoCapitalize
 
@@ -12,7 +12,7 @@ local obj = {}
 obj.__index = obj
 
 obj.name = "AutoCapitalize"
-obj.version = "1.0.0"
+obj.version = "2.0.0"
 obj.author = "Alexandra Petryga"
 obj.homepage = "https://github.com/petryga/AutoCapitalize"
 obj.license = "MIT - https://opensource.org/licenses/MIT"
@@ -55,7 +55,7 @@ obj.onlySites = {
 --- Variable
 --- If a browser won't say which page it's on, words in the window title that mean the page is
 --- on the list (whole words, any case).
-obj.onlyTitles = { "LinkedIn", "Google Meet", "Wellfound", "Work at a Startup", "Notion",
+obj.onlyTitles = { "LinkedIn", "Google Meet", "Meet", "Wellfound", "Work at a Startup", "Notion",
                    "Job Application for" }
 
 --- AutoCapitalize.excludedApps
@@ -153,6 +153,11 @@ obj.listItems = true
 --- sentence starter ("then", "thanks", "we"...) gets a capital once the word is typed.
 obj.sentenceEndingAbbreviations = R.sentenceEndingAbbreviations
 
+--- AutoCapitalize.strongSentenceStarters
+--- Variable
+--- After "a.m.", "p.m.", "U.S." and "U.K.", only these words start a sentence.
+obj.strongSentenceStarters = R.strongSentenceStarters
+
 --- AutoCapitalize.sentenceStarters
 --- Variable
 --- The words that count as sentence starters after sentenceEndingAbbreviations.
@@ -183,6 +188,7 @@ local MARK = 0x41434150                 -- marks keys this Spoon types itself
 local SETTINGS_DISABLED = "AutoCapitalize.disabledApps"
 local SETTINGS_ENABLED = "AutoCapitalize.enabled"
 local SETTINGS_RESUME = "AutoCapitalize.resumeAt"
+local SETTINGS_ADDED = "AutoCapitalize.addedApps"
 -- Reading a field inside the key handler holds the key until the app answers, so it gets a
 -- tight budget. Background reads (after clicks, Return, app switches) can wait longer.
 local TAP_BUDGET = 0.1
@@ -289,10 +295,12 @@ local ax = {
   same = function(a, b) return a == b end,
   -- the page's address: walk up from the field to its web area (a few steps)
   pageURL = function(el, timeout)
+    local deadline = hs.timer.secondsSinceEpoch() + (timeout or 0.1)
     local node = el
-    for _ = 1, 25 do
-      if not node then return nil end
-      timed(node, timeout or 0.1)
+    for _ = 1, 60 do
+      local left = deadline - hs.timer.secondsSinceEpoch()
+      if not node or left <= 0 then return nil end
+      timed(node, math.min(0.05, left))   -- a small slice each: one slow step can't take it all
       if node:attributeValue("AXRole") == "AXWebArea" then
         local url = node:attributeValue("AXURL")
         if type(url) == "table" then url = url.url end
@@ -327,7 +335,7 @@ end
 --- Calls in quick succession (a held arrow key) share one read.
 --- With `waitForPause`, keys pass through untouched until the read has happened (used when the
 --- app is slow, so the read is sure to include everything typed meanwhile).
-local appExcluded, usingIME, prefetch   -- defined below; reset needs them
+local appExcluded, usingIME, prefetch, followFront   -- defined below; used before that
 -- Reasons that won't change until the focus or the title does (others may be a hiccup).
 local DEFINITE = { ["code editor"] = true, ["excluded title"] = true, ["site not on the list"] = true }
 
@@ -372,13 +380,14 @@ end
 local PAUSE = 0.15   -- seconds without typing before reading a slow app's field
 
 function appExcluded(bundleID)
-  if not bundleID then return false end
+  if not bundleID then return not obj.everywhere end   -- unknown app: only lists can't include it
   local cached = S.excludedCache[bundleID]
   if cached ~= nil then return cached end
   if not sets.apps then return false end
   if not obj.everywhere then
     -- only the listed apps, and browsers (where the site decides)
-    local allowed = sets.onlyApps[bundleID] or chromiumApps[bundleID] or sets.browsers[bundleID]
+    local allowed = sets.onlyApps[bundleID] or sets.added[bundleID] or chromiumApps[bundleID]
+                    or sets.browsers[bundleID]
     local excluded = not allowed or sets.disabled[bundleID] and true or false
     S.excludedCache[bundleID] = excluded
     return excluded
@@ -517,6 +526,13 @@ local function handleKey(event)
   ch = R.normalize(ch)
 
   if E:needsContext() then
+    -- The app watcher can lag behind Cmd+Tab: check which app is really in front.
+    local front = hs.application.frontmostApplication()
+    local id = front and front:bundleID()
+    if id ~= S.frontID then
+      S.frontID = id
+      if appExcluded(id) then return false end
+    end
     local ok, ctx, why, selected = pcall(readContext, TAP_BUDGET)
     if ok and ctx then
       E:setContext(ctx, selected)
@@ -546,7 +562,22 @@ local function setDisabled(bundleID, off)
   hs.settings.set(SETTINGS_DISABLED, list)
   sets.disabled = R.toSet(list)
   S.excludedCache = {}
+  followFront()
   reset()
+end
+
+--- Apps added from the menu (allowlist mode), remembered across restarts.
+local function setAdded(bundleID, on)
+  local list = {}
+  for _, id in ipairs(hs.settings.get(SETTINGS_ADDED) or {}) do
+    if id ~= bundleID then list[#list + 1] = id end
+  end
+  if on then list[#list + 1] = bundleID end
+  hs.settings.set(SETTINGS_ADDED, list)
+  sets.added = R.toSet(list)
+  S.excludedCache = {}
+  followFront()
+  reset(0.1)
 end
 
 local function updateMenubar()
@@ -572,9 +603,12 @@ local function menuItems()
   if id and id ~= "org.hammerspoon.Hammerspoon" then
     if sets.disabled[id] then
       items[#items + 1] = { title = "Turn back on in " .. app:name(), fn = function() setDisabled(id, false) end }
+    elseif appExcluded(id) and not obj.everywhere then
+      items[#items + 1] = { title = "Turn on in " .. app:name(), fn = function() setAdded(id, true) end }
     elseif appExcluded(id) then
-      items[#items + 1] = { title = (obj.everywhere and "Always off in " or "Not on the list: ")
-                                     .. app:name(), disabled = true }
+      items[#items + 1] = { title = "Always off in " .. app:name(), disabled = true }
+    elseif sets.added[id] then
+      items[#items + 1] = { title = "Turn off in " .. app:name(), fn = function() setAdded(id, false) end }
     else
       items[#items + 1] = { title = "Turn off in " .. app:name(), fn = function() setDisabled(id, true) end }
     end
@@ -587,12 +621,21 @@ end
 ---------------------------------------------------------------------------
 -- Public API
 
+--- Watch the keyboard only while an app we work in is in front: elsewhere we don't see keys.
+function followFront()
+  if not S.enabled then return end
+  local on = not appExcluded(S.frontID)
+  for _, t in ipairs({ obj._keyTap, obj._mouseTap }) do
+    if on and not t:isEnabled() then t:start() elseif not on and t:isEnabled() then t:stop() end
+  end
+end
+
 local function startTaps()
-  if obj._keyTap then obj._keyTap:start() end
-  if obj._mouseTap then obj._mouseTap:start() end
+  followFront()
   -- macOS switches an event tap off if it is ever too slow. Switch it back on.
   if obj._watchdog then obj._watchdog:stop() end
   obj._watchdog = hs.timer.doEvery(2, function()
+    if appExcluded(S.frontID) then return end
     if obj._keyTap and not obj._keyTap:isEnabled() then reset() obj._keyTap:start() end
     if obj._mouseTap and not obj._mouseTap:isEnabled() then obj._mouseTap:start() end
   end)
@@ -618,6 +661,7 @@ function obj:start()
   sets.prose = R.toSet(self.proseApps or {})
   sets.browsers = R.toSet(self.browsers or {})
   sets.onlyApps = R.toSet(self.onlyApps or {})
+  sets.added = R.toSet(hs.settings.get(SETTINGS_ADDED) or {})
   S.engine = Engine.new({
     abbreviations = R.toSet(self.abbreviations, true),
     lowercaseWords = R.toCaseMap(self.lowercaseWords),
@@ -627,6 +671,7 @@ function obj:start()
     listItems = self.listItems,
     sentenceEndingAbbreviations = self.sentenceEndingAbbreviations,
     sentenceStarters = R.toSet(self.sentenceStarters, true),
+    strongStarters = R.toSet(self.strongSentenceStarters, true),
   })
   S.excludedCache, S.fieldCache = {}, {}
   S.enabled = hs.settings.get(SETTINGS_ENABLED) ~= false
@@ -653,6 +698,7 @@ function obj:start()
     if kind == hs.application.watcher.activated then
       S.frontID = app and app:bundleID()
       if not appExcluded(S.frontID) then exposeText(app) end   -- ask it to share its text (once)
+      followFront()
       reset(0.2)
     elseif kind == hs.application.watcher.terminated and app then
       S.exposed[app:pid()] = nil

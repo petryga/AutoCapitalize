@@ -18,8 +18,8 @@ local R = type(given) == "table" and given or require("rules")
 local C = {}
 
 --- How many characters to read before the cursor. More than the engine keeps, so it can tell
---- whether an earlier backtick on the line opened `inline code`.
-C.READ_CHARS = 200
+--- whether an earlier backtick opened `inline code` or a ``` fence opened a code block.
+C.READ_CHARS = 1000
 
 --- opts: excludedTitles (list of plain strings), codeClasses (list of plain strings),
 ---       trustStart (the cursor was just sent to the start: trust a position of 0),
@@ -53,14 +53,22 @@ function C.read(ax, budget, opts)
   -- Is this a field we handle? Remember the answer until the element or the title changes.
   local cache = opts.cache
   local verdict
-  if cache and cache.el and ax.same and ax.same(cache.el, el) and cache.title == title then
-    verdict = cache.verdict
-  else
+  -- The cache keeps the last few fields, so going back and forth between two boxes (a channel
+  -- and a thread) doesn't classify them again each time.
+  if cache and ax.same then
+    for _, entry in ipairs(cache) do
+      if entry.title == title and ax.same(entry.el, el) then verdict = entry.verdict break end
+    end
+  end
+  if not verdict then
     local unsure
     verdict, unsure = C.classify(ax, el, title, opts, get, late, left)
     if verdict == "slow" then return nil, "slow" end
-    -- a missing role may be a hiccup: don't remember that answer
-    if cache and not unsure then cache.el, cache.title, cache.verdict = el, title, verdict end
+    -- a missing role or an unreadable page address may be a hiccup: don't remember that answer
+    if cache and not unsure then
+      table.insert(cache, 1, { el = el, title = title, verdict = verdict })
+      cache[5] = nil
+    end
   end
   if verdict ~= "ok" then return nil, verdict end
 
@@ -169,13 +177,19 @@ function C.onAllowedSite(ax, el, title, opts, late, left)
   for _, t in ipairs(opts.onlyTitles or {}) do
     if title and C.titleHas(title, t) then return "ok" end
   end
-  return "site not on the list"
+  -- no address: we don't know the site. Don't remember this; ask again next time.
+  return "site unknown", true
 end
 
 --- "ok", "slow", or the reason to leave this field alone.
 function C.classify(ax, el, title, opts, get, late, left)
   for _, t in ipairs(opts.excludedTitles or {}) do
     if title and C.titleHas(title, t) then return "excluded title" end
+  end
+  -- In a browser with a list of sites, the site decides first (it's the cheapest "no").
+  if opts.onlySites then
+    local site, unsure = C.onAllowedSite(ax, el, title, opts, late, left)
+    if site ~= "ok" then return site, unsure end
   end
 
   local classes = get(el, "AXDOMClassList")
@@ -204,7 +218,6 @@ function C.classify(ax, el, title, opts, get, late, left)
     if role == "AXWebArea" and get(el, "AXEditableAncestor") == nil then
       return late() and "slow" or "not a text field"
     end
-    if opts.onlySites then return C.onAllowedSite(ax, el, title, opts, late, left) end
     return "ok"
   end
   if role == "AXTextField" or role == "AXComboBox" or role == "AXSearchField" then

@@ -62,7 +62,7 @@ eq("emoji before cursor", read({ field = textArea("😀 hi. ", 7) }), "\n😀 hi
 eq("editable web area", read({ field = { AXRole = "AXWebArea", AXEditableAncestor = {}, AXValue = "x. ", AXSelectedTextRange = { location = 3, length = 0 } } }), "\nx. ")
 
 -- long text: reads up to READ_CHARS before the cursor, without the start marker
-local long = string.rep("a", 300) .. ". "
+local long = string.rep("a", C.READ_CHARS + 100) .. ". "
 local got = read({ field = textArea(long, #long) })
 eq("long text length", utf8.len(got), C.READ_CHARS)
 eq("long text has no start marker", got:sub(1, 1), "a")
@@ -139,7 +139,7 @@ local o2 = { excludedTitles = opts.excludedTitles, codeClasses = opts.codeClasse
 C.read(axC, 0.1, o2)
 local first = #calls
 C.read(axC, 0.1, o2)
-eq("cache: verdict kept", cache.verdict, "ok")
+eq("cache: verdict kept", cache[1] and cache[1].verdict, "ok")
 eq("cache: fewer calls the second time", #calls - first < first, true)
 
 ---------------------------------------------------------------------------
@@ -181,7 +181,7 @@ do
   local o3 = { cache = cacheR }
   local _, why1 = C.read(axR, 0.1, o3)
   eq("no role: not a text field", why1, "not a text field")
-  eq("no role: not cached", cacheR.verdict, nil)
+  eq("no role: not cached", #cacheR, 0)
   field.AXRole, field.AXValue, field.AXNumberOfCharacters = "AXTextArea", "", 0
   eq("role arrives: read works", C.read(axR, 0.1, o3), "\n")
 end
@@ -229,4 +229,35 @@ end
 eq("only sites: listed page", siteRead("https://www.linkedin.com/feed/"), "\n")
 eq("only sites: other page", siteRead("https://news.ycombinator.com/"), "site not on the list")
 eq("only sites: no address, title matches", siteRead(nil, "Messaging | LinkedIn"), "\n")
-eq("only sites: no address, other title", siteRead(nil, "Hacker News"), "site not on the list")
+eq("only sites: no address, other title", siteRead(nil, "Hacker News"), "site unknown")
+
+-- an unreadable address isn't remembered; a read address that doesn't match is
+do
+  local cacheU = {}
+  local field = textArea("", 0)
+  local axU = fakeAX({ field = field, title = "Some page" })
+  axU.same = function(a, b) return a == b end
+  local url = nil
+  axU.pageURL = function() return url end
+  local o4 = { onlySites = { "linkedin.com" }, cache = cacheU }
+  local _, why = C.read(axU, 0.1, o4)
+  eq("unknown site: reason", why, "site unknown")
+  eq("unknown site: not cached", #cacheU, 0)
+  url = "https://www.linkedin.com/feed/"
+  eq("address arrives: on", C.read(axU, 0.1, o4), "\n")
+  eq("now cached", #cacheU, 1)
+end
+-- the cache keeps several fields
+do
+  local cacheM = {}
+  local f1, f2 = textArea("a. ", 3), textArea("b. ", 3)
+  local cur = f1
+  local axM = fakeAX({ field = f1 })
+  axM.focusedElement = function() return cur end
+  axM.same = function(a, b) return a == b end
+  local o5 = { cache = cacheM }
+  C.read(axM, 0.1, o5) cur = f2 C.read(axM, 0.1, o5) cur = f1 C.read(axM, 0.1, o5)
+  eq("cache: two fields kept", #cacheM, 2)
+end
+-- Meet's title is "Meet - abc-defg-hij"
+eq("Meet title", C.titleHas("Meet - abc-defg-hij", "Meet"), true)

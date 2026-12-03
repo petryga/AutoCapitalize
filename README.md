@@ -81,11 +81,12 @@ The full list is in [`AutoCapitalize.spoon/init.lua`](AutoCapitalize.spoon/init.
 
 AutoCapitalize needs Accessibility permission, which lets it see what you type. Here's exactly what it does with that:
 
+- **It only watches the keyboard while an app it works in is in front.** In every other app (with the default list, everything except Slack, Zoom, Notion and your browsers) it doesn't see your keys at all.
 - **It keeps only the last 24–48 characters** before the cursor, in memory, so it can tell where a sentence starts. It forgets them when you click, switch apps, press Return or use a shortcut.
 - **Nothing is saved or sent anywhere.** No files, no network access. If you turn on debug logging, the Hammerspoon console shows the words it corrects; it's off by default.
 - **Password fields are hidden from it by macOS**, as they are from every app.
 - **When it reads a field**, it asks for only the characters just before the cursor, never the whole text.
-- It's about 1,200 lines of Lua in [`AutoCapitalize.spoon`](AutoCapitalize.spoon), so you can read all of it.
+- It's about 1,500 lines of Lua in [`AutoCapitalize.spoon`](AutoCapitalize.spoon), so you can read all of it.
 
 ## Install
 
@@ -121,7 +122,7 @@ To start it when you log in, turn on "Launch Hammerspoon at login" in Hammerspoo
 ## Using it
 
 - **Ctrl+Alt+Cmd+C** turns it on and off (if you bound the hotkey as above). The choice is remembered when Hammerspoon restarts. While it's off, it doesn't watch the keyboard at all.
-- The **Aa** item in the menu bar shows whether it's on (`Aa`) or off (`aa`). From there you can also **Turn off for 1 hour**, **Turn off for today**, or **Turn off in <app>** for the app you're in. That choice is remembered.
+- The **Aa** item in the menu bar shows whether it's on (`Aa`) or off (`aa`). From there you can also **Turn off for 1 hour**, **Turn off for today**, and **Turn on in <app>** or **Turn off in <app>** for the app you're in. That choice is remembered.
 
 ## Settings
 
