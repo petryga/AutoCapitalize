@@ -1,0 +1,180 @@
+# AutoCapitalize
+
+Capitalizes the first letter of every sentence as you type, in any Mac app, the way your phone does.
+
+```
+you type:   hello world. this works in slack too! and in notes
+you get:    Hello world. This works in slack too! And in notes
+```
+
+macOS only capitalizes sentences in some native apps. AutoCapitalize does it everywhere you write sentences: Slack, Discord, Notion, Claude, WhatsApp, Google Meet chat, Gmail, Notes, Mail. It stays out of the places where a capital letter gets in the way: terminals, code editors, database and API tools, search boxes, address bars and login fields.
+
+It's a free [Hammerspoon](https://www.hammerspoon.org) Spoon. It runs on your Mac and never sends anything anywhere.
+
+## What it does
+
+| You type | You get |
+|---|---|
+| `hello` (in an empty chat box) | `Hello` |
+| `done. next` / `really? yes` / `wow! ok` | `done. Next` / `really? Yes` / `wow! Ok` |
+| a new line | the first letter is a capital |
+| `said "hi." then` / `end. (then` | `said "hi." Then` / `end. (Then` |
+| `- item` / `1) item` / `- [ ] task` | `- Item` / `1) Item` / `- [ ] Task` |
+| `so i think i'm right` | `so I think I'm right` |
+| `THe end` | `The end` |
+| `ł`, `é`, `ü`, `я`, `ω` at a sentence start | `Ł`, `É`, `Ü`, `Я`, `Ω` |
+
+And what it leaves alone:
+
+| You type | It stays |
+|---|---|
+| `e.g. this` / `etc. and` / `at 5 p.m. we` / `Dr. smith` | lowercase after abbreviations |
+| `wait... what` | lowercase after an ellipsis |
+| `3.5 apples` / `example.com` / `v1.2` | no space after the dot: not a sentence end |
+| `end. iphone` / `end. ebay` / `end. npm` | words that start lowercase stay lowercase |
+| `end. john@gmail.com` / `end. https://…` / `end. www.…` | email and web addresses |
+| `end. readme.md` / `end. example.com` | file names and domains |
+| `` `foo. bar` `` | anything inside inline code |
+| `IDs`, `PCs`, `DJing`, `MCed`, `GBps`, `MHz`, `AAA` | real acronyms, not typos |
+
+### Undo a capital
+
+If it capitalizes something you didn't want, press **Delete** right after it and type the letter again. It stays lowercase.
+
+### Where it stays off
+
+- **Terminals, code editors and IDEs:** Terminal, iTerm2, Warp, Ghostty, kitty, Alacritty, WezTerm, VS Code, Cursor, Windsurf, Zed, Xcode, all JetBrains IDEs, Sublime Text, Nova, BBEdit and more.
+- **API and database tools:** Postman, Insomnia, Bruno, Paw/RapidAPI, TablePlus, DBeaver, Sequel Ace, Postico, MongoDB Compass, Beekeeper Studio, pgAdmin, RedisInsight and more.
+- **Code editors inside web pages and apps** (Monaco, CodeMirror, Ace): the GitHub web editor, the DevTools console, CodePen.
+- **Websites where capitals get in the way:** Google Docs, Sheets and Slides (Docs has its own setting), Colab, Jupyter, vscode.dev, github.dev, CodeSandbox, Replit, LeetCode, HackerRank, CoderPad, CodeSignal, NeetCode, Codewars, Exercism.
+- **Single-line fields:** the browser address bar, Google search, search boxes, email and username fields. Only multi-line boxes (chats, notes, email bodies) are capitalized.
+- **Password fields:** macOS hides them from every app.
+- **Chinese, Japanese, Korean and other input methods.**
+
+The full list is in [`AutoCapitalize.spoon/init.lua`](AutoCapitalize.spoon/init.lua), and you can add to it (see [Settings](#settings)).
+
+## Install
+
+1. **Install Hammerspoon**, if you don't have it:
+   ```bash
+   brew install --cask hammerspoon
+   ```
+   (or download it from [hammerspoon.org](https://www.hammerspoon.org))
+
+2. **Install the Spoon.** Download this repository and double-click `AutoCapitalize.spoon`. Hammerspoon copies it to `~/.hammerspoon/Spoons/`.
+
+   Or with git, to get updates with `git pull`:
+   ```bash
+   git clone https://github.com/petryga/AutoCapitalize.git ~/AutoCapitalize
+   mkdir -p ~/.hammerspoon/Spoons
+   ln -s ~/AutoCapitalize/AutoCapitalize.spoon ~/.hammerspoon/Spoons/AutoCapitalize.spoon
+   ```
+
+3. **Turn it on.** Add this to `~/.hammerspoon/init.lua`:
+   ```lua
+   hs.loadSpoon("AutoCapitalize")
+   spoon.AutoCapitalize:bindHotkeys({ toggle = { { "ctrl", "alt", "cmd" }, "c" } })
+   spoon.AutoCapitalize:start()
+   ```
+
+4. **Give Hammerspoon Accessibility permission:** System Settings → Privacy & Security → Accessibility → turn on Hammerspoon. Then choose **Reload Config** from the Hammerspoon menu.
+
+To start it when you log in, turn on "Launch Hammerspoon at login" in Hammerspoon's preferences.
+
+## Using it
+
+- **Ctrl+Alt+Cmd+C** turns it on and off (if you bound the hotkey as above).
+- The **Aa** item in the menu bar shows whether it's on (`Aa`) or off (`aa`). From there you can also **Turn off in <app>** for the app you're in. That choice is remembered.
+
+## Settings
+
+Change settings between `hs.loadSpoon` and `:start()`:
+
+```lua
+hs.loadSpoon("AutoCapitalize")
+local ac = spoon.AutoCapitalize
+
+-- Leave more apps alone (bundle IDs; "*" at the end matches a prefix)
+table.insert(ac.excludedApps, "com.example.MyEditor")
+table.insert(ac.excludedApps, "com.example.*")
+
+-- Leave more browser tabs alone (any text in the window title)
+table.insert(ac.excludedTitles, "Overleaf")
+
+-- Words that stay lowercase at the start of a sentence
+table.insert(ac.lowercaseWords, "iPhone16")
+
+-- Abbreviations that don't end a sentence
+table.insert(ac.abbreviations, "approx.")
+
+-- Acronyms that start with two capitals then lowercase
+table.insert(ac.doubleCapsOK, "VR")
+
+-- Turn features off
+ac.capitalizeI = false        -- "i" -> "I"
+ac.fixDoubleCapitals = false  -- "THe" -> "The"
+ac.listItems = false          -- "- item" -> "- Item"
+ac.showMenubar = false        -- the Aa menu bar item
+
+ac:start()
+```
+
+To find an app's bundle ID:
+
+```bash
+osascript -e 'id of app "Postman"'
+```
+
+To see why it did or didn't capitalize something, turn on debug logging and open the Hammerspoon console:
+
+```lua
+spoon.AutoCapitalize.logger.setLogLevel("debug")
+```
+
+## How it works
+
+- It watches key presses with a Hammerspoon event tap and keeps the last few characters you typed in memory (never more than about 50, never saved).
+- When it doesn't know what's before the cursor, for example after a click, Return or switching apps, it asks the app through the macOS Accessibility API. It reads only the characters just before the cursor. It does this in the background right after the click, so typing doesn't wait.
+- To capitalize, it changes the key you pressed into its capital before the app sees it. To fix a whole word (`iphone`, `i'm`, `THe`), it deletes the word and types the fixed version.
+- Chrome and Electron apps (Slack, Discord, Notion) only show their text to other apps when asked, so it turns that on for them.
+
+All the text rules are in [`rules.lua`](AutoCapitalize.spoon/rules.lua), which has no Mac-specific code. That's what the tests cover.
+
+## Known limits
+
+- **It only knows what you type.** Text added by dictation, autocorrect, paste or snippet tools isn't tracked. After these, it reads the field again before the next capital.
+- **Some apps don't share their text.** In those apps it only capitalizes after a sentence end you typed, not at the very start of the box.
+- **Chrome's accessibility mode** (needed to read Chrome pages) can make window-management tools like Rectangle animate Chrome windows a little slower.
+- **Brand-new words** that start lowercase (`iPhone`, `eBay`) need to be in `lowercaseWords`, or undone with Delete each time.
+- **Only English abbreviations** are built in. Add your language's with `abbreviations`.
+
+## Compared with other tools
+
+Based on each tool's own documentation:
+
+| | AutoCapitalize | TextExpander | Typinator |
+|---|---|---|---|
+| Price | Free | Subscription | One-time purchase |
+| Capital after `. ` | ✓ | ✓ | ✓ |
+| Capital after `?`, `!`, a new line, at the start of a box | ✓ | not documented | not documented |
+| Abbreviations (`e.g.`) | ✓ | not documented | ✓ (exceptions list) |
+| Fixes `THe` → `The` | ✓ | ✓ | not documented |
+| Skips code editors, terminals, search boxes | ✓ | not documented | not documented |
+| `i` → `I`, list items, lowercase words, emails, URLs | ✓ | not documented | not documented |
+
+## Tests
+
+```bash
+brew install lua
+lua tests/run.lua
+```
+
+Or with Hammerspoon's own Lua:
+
+```bash
+hs -c 'dofile("'"$PWD"'/tests/run.lua")'
+```
+
+## License
+
+[MIT](LICENSE)
