@@ -46,6 +46,8 @@ eq("after closed inline code", R.shouldCapitalize("run `ls`. "), true)
 -- list items can be switched off
 eq("list items off", R.shouldCapitalize("\n- ", { listItems = false }), false)
 -- custom abbreviation list
+eq("inCode flag", R.shouldCapitalize("end. ", { inCode = true }), false)
+eq("inCode false overrides backticks", R.shouldCapitalize("x` end. ", { inCode = false }), true)
 eq("custom abbreviation", R.shouldCapitalize("see Abb. ", { abbreviations = R.toSet({ "abb." }) }), false)
 
 ---------------------------------------------------------------------------
@@ -73,6 +75,7 @@ local doubleCaps = {
 }
 for _, c in ipairs(doubleCaps) do eq("doubleCaps " .. c[1], R.doubleCapsFix(c[1]), c[2]) end
 eq("doubleCaps custom OK", R.doubleCapsFix("VRing", { "VR" }), nil)
+for _, w in ipairs({ "OAuth", "XPath", "XQuery", "VMware", "OAuths" }) do eq("doubleCaps " .. w, R.doubleCapsFix(w), nil) end
 
 ---------------------------------------------------------------------------
 -- wordEndFix: rewrite a word when it ends
@@ -87,6 +90,11 @@ eq("ebay -> eBay", R.wordEndFix("Ebay", auto("e"), ",", "\n"), "eBay")
 eq("npm restored", R.wordEndFix("Npm", auto("n"), " ", "\n"), "npm")
 eq("THe after our capital kept", R.wordEndFix("THe", auto("t"), " ", "\n"), nil)
 eq("THe typed by you fixed", R.wordEndFix("THe", nil, " ", "so "), "The")
+eq("IPhone mid-sentence -> iPhone", R.wordEndFix("IPhone", nil, " ", "my "), "iPhone")
+eq("EBay mid-sentence -> eBay", R.wordEndFix("EBay", nil, " ", "on "), "eBay")
+eq("IOS all caps kept", R.wordEndFix("IOS", nil, " ", "Cisco "), nil)
+eq("inCode flag wins", R.wordEndFix("THe", nil, " ", "so ", { inCode = true }), nil)
+eq("inCode false wins", R.wordEndFix("THe", nil, " ", "`x ", { inCode = false }), "The")
 eq("double caps off", R.wordEndFix("THe", nil, " ", "so ", { fixDoubleCapitals = false }), nil)
 eq("double caps in code", R.wordEndFix("THe", nil, " ", "`x "), nil)
 eq("ordinary word kept", R.wordEndFix("Hello", auto("h"), " ", "\n"), nil)

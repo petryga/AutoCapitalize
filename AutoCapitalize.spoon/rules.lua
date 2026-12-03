@@ -32,7 +32,7 @@ R.defaultLowercaseWords = {
 --- Plurals are always fine: "IDs", "PCs", "OSes".
 R.defaultDoubleCapsOK = {
   "DJ", "VJ", "MC", "KB", "MB", "GB", "TB", "PB", "QA", "PR", "ID", "OK", "KO",
-  "MHz", "GHz", "KHz", "THz",
+  "MHz", "GHz", "KHz", "THz", "OAuth", "XPath", "XQuery", "VMware", "QBasic",
 }
 
 --- Words that start a web address when followed by ":" (or "." for www).
@@ -110,12 +110,15 @@ end
 -- Sentence starts
 
 --- Should the next letter be a capital, given the text just before the cursor?
---- opts.abbreviations: set of lowercase abbreviations; opts.listItems: capitalize "- item".
+--- opts.abbreviations: set of lowercase abbreviations; opts.listItems: capitalize "- item";
+--- opts.inCode: whether the cursor is inside `inline code` (default: count backticks in buf).
 function R.shouldCapitalize(buf, opts)
   opts = opts or {}
   local abbreviations = opts.abbreviations or R.toSet(R.defaultAbbreviations)
   buf = buf:gsub(NBSP, " ")
-  if R.insideInlineCode(buf) then return false end
+  local inCode = opts.inCode
+  if inCode == nil then inCode = R.insideInlineCode(buf) end
+  if inCode then return false end
 
   local s = stripSuffixes(buf, R.openers)          -- '. "hello' and '. (hello'
   local t = s:gsub(" +$", "")
@@ -195,14 +198,20 @@ end
 ---   delimiter   the character that ended it (" ", "@", ":", "\n", ...)
 ---   before      the text before the word
 ---   opts        { lowercaseWords = map from toCaseMap, capitalizeI = bool,
----                 fixDoubleCapitals = bool, doubleCapsOK = list }
+---                 fixDoubleCapitals = bool, doubleCapsOK = list,
+---                 inCode = bool (default: count backticks in `before`) }
 --- Returns the replacement word, or nil.
 function R.wordEndFix(word, auto, delimiter, before, opts)
   opts = opts or {}
   if word == "" then return nil end
+  local inCode = opts.inCode
+  if inCode == nil then inCode = R.insideInlineCode(before) end
+  local lw = word:lower()
+  local lowercaseWords = opts.lowercaseWords or R.toCaseMap(R.defaultLowercaseWords)
+  if not auto and lowercaseWords[lw] and word:match("^%u%u%l") and not inCode then
+    return lowercaseWords[lw]                              -- "IPhone" mid-sentence -> "iPhone"
+  end
   if auto then
-    local lw = word:lower()
-    local lowercaseWords = opts.lowercaseWords or R.toCaseMap(R.defaultLowercaseWords)
     if lowercaseWords[lw] then                             -- "iphone"/"IPhone" -> "iPhone"
       return lowercaseWords[lw] ~= word and lowercaseWords[lw] or nil
     end
@@ -214,11 +223,11 @@ function R.wordEndFix(word, auto, delimiter, before, opts)
     local prev = before:sub(-1)
     local boundary = prev == R.START or prev == " " or prev == "\t" or prev == "(" or prev == '"'
                      or endsWith(before, "“") or endsWith(before, "‘")
-    if boundary and not R.insideInlineCode(before) then return "I" end
+    if boundary and not inCode then return "I" end
   end
   -- "THe" -> "The". Not when we added the first capital: then a capital second letter was
   -- typed on purpose ("iPhone"-style names).
-  if opts.fixDoubleCapitals ~= false and not auto and not R.insideInlineCode(before) then
+  if opts.fixDoubleCapitals ~= false and not auto and not inCode then
     return R.doubleCapsFix(word, opts.doubleCapsOK)
   end
   return nil

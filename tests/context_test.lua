@@ -1,0 +1,114 @@
+-- Reading the field, with a fake Accessibility layer and a fake clock.
+local R = require("rules")
+local C = require("context")
+local eq = test.eq
+
+local opts = { excludedTitles = { "LeetCode", "Google Docs" }, codeClasses = { "monaco", "cm-content" } }
+
+--- A fake app. `field` holds the focused element's attributes; `cost` how many seconds each
+--- call takes; `slow` names calls that take longer than any budget (they return nil, like a
+--- real timeout).
+local function fakeAX(setup)
+  local clock = 0
+  local calls = {}
+  local field = setup.field
+  local function call(name, value, timeout)
+    calls[#calls + 1] = name
+    local cost = (setup.slow and setup.slow[name]) and math.huge or (setup.cost or 0.001)
+    if cost > timeout then clock = clock + timeout return nil end   -- timed out, like real AX
+    clock = clock + cost
+    return value
+  end
+  local ax = {
+    now = function() return clock end,
+    windowTitle = function(t) return call("title", setup.title or "Chat", t) end,
+    focusedElement = function(t)
+      if setup.focusAfterExpose and not setup.exposed then return call("focus", nil, t) end
+      return call("focus", field, t)
+    end,
+    expose = function() setup.exposed = true calls[#calls + 1] = "expose" end,
+    attr = function(el, name, t) return call(name, el[name], t) end,
+    param = function(el, name, arg, t)
+      local value = el.AXValue
+      if setup.noStringForRange or type(value) ~= "string" then return call(name, nil, t) end
+      return call(name, R.utf16Sub(value, arg.location, arg.location + arg.length), t)
+    end,
+  }
+  return ax, calls
+end
+
+local function textArea(value, location, length)
+  return { AXRole = "AXTextArea", AXValue = value,
+           AXSelectedTextRange = { location = location, length = length or 0 },
+           AXNumberOfCharacters = utf8.len(value) }
+end
+
+local function read(setup, budget)
+  local ax = fakeAX(setup)
+  return C.read(ax, budget or 0.1, opts)
+end
+
+---------------------------------------------------------------------------
+-- Good answers
+
+eq("empty box", read({ field = textArea("", 0) }), "\n")
+eq("only spaces", read({ field = textArea("  ", 0) }), "\n")
+eq("text before cursor", read({ field = textArea("Hello. wor", 10) }), "\nHello. wor")
+eq("cursor mid-text", read({ field = textArea("Hello. world", 7) }), "\nHello. ")
+eq("everything selected", read({ field = textArea("old text", 0, 8) }), "\n")
+eq("cursor 0 in non-empty field", read({ field = textArea("text", 0) }), "")
+eq("CRLF and nbsp normalized", read({ field = textArea("a\r\nb.\u{00A0}", 6) }), "\na\nb. ")
+eq("emoji before cursor", read({ field = textArea("😀 hi. ", 7) }), "\n😀 hi. ")
+eq("web area", read({ field = { AXRole = "AXWebArea", AXValue = "x. ", AXSelectedTextRange = { location = 3, length = 0 } } }), "\nx. ")
+
+-- long text: reads up to READ_CHARS before the cursor, without the start marker
+local long = string.rep("a", 300) .. ". "
+local got = read({ field = textArea(long, #long) })
+eq("long text length", utf8.len(got), C.READ_CHARS)
+eq("long text has no start marker", got:sub(1, 1), "a")
+
+-- AXStringForRange missing: falls back to AXValue
+eq("fallback to AXValue", read({ field = textArea("Hi. yo", 6), noStringForRange = true }), "\nHi. yo")
+
+-- Chrome/Electron: no focused element until asked to share text
+local setup = { field = textArea("", 0), focusAfterExpose = true }
+eq("expose then retry", read(setup), "\n")
+eq("expose was called", setup.exposed, true)
+
+---------------------------------------------------------------------------
+-- Fields to leave alone
+
+local function reason(setup2, budget)
+  local text, why = read(setup2, budget)
+  return text == nil and why or ("text: " .. tostring(text))
+end
+
+eq("excluded title", reason({ title = "Two Sum - LeetCode", field = textArea("", 0) }), "excluded title")
+eq("no focused element", reason({ field = nil }), "no focused element")
+eq("search field", reason({ field = { AXRole = "AXTextField", AXSelectedTextRange = { location = 0, length = 0 } } }),
+   "single-line field (AXTextField)")
+eq("combo box (Google search)", reason({ field = { AXRole = "AXComboBox", AXSelectedTextRange = { location = 0, length = 0 } } }),
+   "single-line field (AXComboBox)")
+eq("search subrole", reason({ field = { AXRole = "AXTextArea", AXSubrole = "AXSearchField", AXSelectedTextRange = { location = 0, length = 0 } } }),
+   "single-line field (AXTextArea)")
+eq("not a text field", reason({ field = { AXRole = "AXButton" } }), "not a text field")
+local monaco = textArea("", 0) monaco.AXDOMClassList = { "inputarea", "monaco-mouse-cursor-text" }
+eq("code editor by class", reason({ field = monaco }), "code editor")
+local vscode = textArea("", 0) vscode.AXDescription = "Editor content;Press Alt+F1"
+eq("code editor by description", reason({ field = vscode }), "code editor")
+
+---------------------------------------------------------------------------
+-- Slow apps: the review's bug (a timeout was reported as "" instead of "slow")
+
+eq("slow title", reason({ field = textArea("", 0), slow = { title = true } }), "slow")
+eq("slow focus", reason({ field = textArea("", 0), slow = { focus = true } }), "slow")
+eq("slow range", reason({ field = textArea("", 0), slow = { AXSelectedTextRange = true } }), "slow")
+eq("slow role", reason({ field = textArea("", 0), slow = { AXRole = true } }), "slow")
+eq("slow value at cursor 0", reason({ field = textArea("", 0), slow = { AXValue = true } }), "slow")
+eq("slow value in fallback", reason({ field = textArea("Hi. yo", 6), noStringForRange = true, slow = { AXValue = true } }), "slow")
+-- a missing value that arrives in time is not "slow"
+local noValue = textArea("", 0) noValue.AXValue = nil
+eq("missing value in time", reason({ field = noValue }), "text: ")
+-- every call costs 30 ms, budget 100 ms: runs out partway
+eq("budget runs out", reason({ field = textArea("", 0), cost = 0.03 }, 0.1), "slow")
+eq("budget enough", reason({ field = textArea("", 0), cost = 0.01 }, 0.1), "text: \n")

@@ -35,7 +35,7 @@ And what it leaves alone:
 | `end. john@gmail.com` / `end. https://…` / `end. www.…` | email and web addresses |
 | `end. readme.md` / `end. example.com` | file names and domains |
 | `` `foo. bar` `` | anything inside inline code |
-| `IDs`, `OSes`, `DJing`, `MCed`, `GBps`, `MHz`, `AAA` | real acronyms, not typos |
+| `IDs`, `OSes`, `DJing`, `MCed`, `GBps`, `MHz`, `AAA`, `OAuth`, `XPath` | real acronyms and names, not typos |
 
 ### Undo a capital
 
@@ -61,7 +61,7 @@ AutoCapitalize needs Accessibility permission, which lets it see what you type. 
 - **Nothing is saved or sent anywhere.** No files, no network access. If you turn on debug logging, the Hammerspoon console shows the words it corrects; it's off by default.
 - **Password fields are hidden from it by macOS**, as they are from every app.
 - **When it reads a field**, it asks for only the characters just before the cursor, never the whole text.
-- It's about 900 lines of Lua in [`AutoCapitalize.spoon`](AutoCapitalize.spoon), so you can read all of it.
+- It's about 1,000 lines of Lua in [`AutoCapitalize.spoon`](AutoCapitalize.spoon), so you can read all of it.
 
 ## Install
 
@@ -93,7 +93,7 @@ To start it when you log in, turn on "Launch Hammerspoon at login" in Hammerspoo
 
 ## Using it
 
-- **Ctrl+Alt+Cmd+C** turns it on and off (if you bound the hotkey as above).
+- **Ctrl+Alt+Cmd+C** turns it on and off (if you bound the hotkey as above). The choice is remembered when Hammerspoon restarts. While it's off, it doesn't watch the keyboard at all.
 - The **Aa** item in the menu bar shows whether it's on (`Aa`) or off (`aa`). From there you can also **Turn off in <app>** for the app you're in. That choice is remembered.
 
 ## Settings
@@ -145,10 +145,16 @@ spoon.AutoCapitalize.logger.setLogLevel("debug")
 
 - It watches key presses with a Hammerspoon event tap and keeps the last few characters you typed in memory (never more than about 50, never saved).
 - When it doesn't know what's before the cursor, for example after a click, Return or switching apps, it asks the app through the macOS Accessibility API. It reads only the characters just before the cursor. It does this in the background right after the click, so typing doesn't wait.
+- If an app is slow to answer (more than 0.1 s), your keys go through untouched, and it asks again once you pause typing. It never holds up your typing to wait for a slow app.
 - To capitalize, it changes the key you pressed into its capital before the app sees it. To fix a whole word (`iphone`, `i'm`, `THe`), it deletes the word and types the fixed version.
 - Chrome and Electron apps (Slack, Discord, Notion) only show their text to other apps when asked, so it turns that on for them.
 
-All the decisions are made in [`rules.lua`](AutoCapitalize.spoon/rules.lua) (the text rules) and [`engine.lua`](AutoCapitalize.spoon/engine.lua) (what to do with each key), which have no Mac-specific code. The tests type whole sentences through them and check the result, the same way the Spoon does with a real app. [`init.lua`](AutoCapitalize.spoon/init.lua) only connects them to the keyboard, Accessibility and the menu bar.
+The code is split so most of it can be tested without a Mac:
+
+- [`rules.lua`](AutoCapitalize.spoon/rules.lua): the text rules.
+- [`engine.lua`](AutoCapitalize.spoon/engine.lua): what to do with each key. The tests type whole sentences through it and check the result.
+- [`context.lua`](AutoCapitalize.spoon/context.lua): reading the field. Every Accessibility call goes through a small adapter, so the tests use a fake app with a fake clock, including slow and unresponsive ones.
+- [`init.lua`](AutoCapitalize.spoon/init.lua): connects them to the keyboard, macOS Accessibility and the menu bar.
 
 ## Known limits
 

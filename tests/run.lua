@@ -4,7 +4,7 @@
 
 local here = debug.getinfo(1, "S").source:sub(2):match("(.*/)") or "./"
 package.path = here .. "../AutoCapitalize.spoon/?.lua;" .. package.path
-package.loaded.rules, package.loaded.engine = nil, nil
+package.loaded.rules, package.loaded.engine, package.loaded.context = nil, nil, nil
 
 local passed, failed = 0, {}
 
@@ -17,7 +17,7 @@ _G.test = {
   end,
 }
 
-for _, file in ipairs({ "rules_test.lua", "engine_test.lua" }) do
+for _, file in ipairs({ "rules_test.lua", "engine_test.lua", "context_test.lua" }) do
   dofile(here .. file)
 end
 

@@ -19,6 +19,7 @@ obj.license = "MIT - https://opensource.org/licenses/MIT"
 
 local R = dofile(hs.spoons.resourcePath("rules.lua"))
 local Engine = assert(loadfile(hs.spoons.resourcePath("engine.lua")))(R)
+local Context = assert(loadfile(hs.spoons.resourcePath("context.lua")))(R)
 obj.rules = R
 
 ---------------------------------------------------------------------------
@@ -106,14 +107,13 @@ obj.logger = hs.logger.new("AutoCap", "warning")
 ---------------------------------------------------------------------------
 -- Internal state
 
-local START = R.START
-local MAX = 24                          -- characters of context we read
 local MARK = 0x41434150                 -- marks keys this Spoon types itself
-local SETTINGS_KEY = "AutoCapitalize.disabledApps"
+local SETTINGS_DISABLED = "AutoCapitalize.disabledApps"
+local SETTINGS_ENABLED = "AutoCapitalize.enabled"
 -- Reading a field inside the key handler holds the key until the app answers, so it gets a
 -- tight budget. Background reads (after clicks, Return, app switches) can wait longer.
 local TAP_BUDGET = 0.1
-local BACKGROUND_TIMEOUT = 0.3
+local BACKGROUND_BUDGET = 0.3
 
 local props = hs.eventtap.event.properties
 local types = hs.eventtap.event.types
@@ -125,15 +125,22 @@ local chromiumApps = {
   ["org.chromium.Chromium"] = true, ["com.vivaldi.Vivaldi"] = true, ["com.operasoftware.Opera"] = true,
 }
 
-local moveKeys = {}
-for _, k in ipairs({ "left", "right", "up", "down", "escape", "home", "end", "pageup", "pagedown", "help" }) do
-  if keys[k] then moveKeys[keys[k]] = true end
+local function keySet(names)
+  local set = {}
+  for _, k in ipairs(names) do if keys[k] then set[keys[k]] = true end end
+  return set
 end
+
+local moveKeys = keySet({ "left", "right", "up", "down", "escape", "home", "end", "pageup", "pagedown", "help" })
+-- Cmd/Ctrl shortcuts that change neither the text nor the focus: copy, save, bold, italic, underline.
+local harmlessShortcuts = keySet({ "c", "s", "b", "i", "u" })
 
 local S = {
   enabled = true,
-  usingIME = false,
+  frontID = nil,      -- bundle ID of the front app (kept up to date by the app watcher)
+  exposed = {},       -- pids of apps already asked to share their text
   generation = 0,     -- bumps on every reset, so stale background reads are dropped
+  waiting = false,    -- the app was slow: let keys through until a pause, then read the field
   engine = nil,
 }
 
@@ -142,101 +149,43 @@ local sets = {}
 local function log(...) obj.logger.d(...) end
 
 ---------------------------------------------------------------------------
--- Accessibility: reading the focused field
+-- Accessibility
 
+--- Ask an app to share its text with other apps, once per process.
+--- Electron apps need AXManualAccessibility; Chromium browsers need AXEnhancedUserInterface.
 local function exposeText(app)
+  if not app then return end
+  local pid = app:pid()
+  if S.exposed[pid] then return end
+  S.exposed[pid] = true
   pcall(function()
     local ae = hs.axuielement.applicationElement(app)
-    ae:setTimeout(BACKGROUND_TIMEOUT)
-    ae:setAttributeValue("AXManualAccessibility", true)          -- Electron apps
-    if chromiumApps[app:bundleID() or ""] then
-      ae:setAttributeValue("AXEnhancedUserInterface", true)      -- Chrome and friends
-    end
+    ae:setTimeout(0.2)
+    ae:setAttributeValue("AXManualAccessibility", true)
+    if chromiumApps[app:bundleID() or ""] then ae:setAttributeValue("AXEnhancedUserInterface", true) end
   end)
 end
 
-local function isCodeField(el)
-  local classes = el:attributeValue("AXDOMClassList")
-  if type(classes) == "table" then
-    for _, c in ipairs(classes) do
-      for _, code in ipairs(obj.codeClasses) do
-        if type(c) == "string" and c:find(code, 1, true) then return true end
-      end
-    end
-  end
-  local desc = el:attributeValue("AXDescription")
-  return type(desc) == "string" and desc:find("Editor content", 1, true) ~= nil
-end
+local function timed(el, timeout) el:setTimeout(timeout) return el end
 
-local function titleExcluded()
-  local win = hs.window.focusedWindow()
-  local title = win and win:title() or ""
-  for _, t in ipairs(obj.excludedTitles) do
-    if title:find(t, 1, true) then return true end
-  end
-  return false
-end
+--- The real Accessibility adapter for context.lua.
+local ax = {
+  now = hs.timer.secondsSinceEpoch,
+  windowTitle = function(timeout)
+    local appEl = timed(hs.axuielement.systemWideElement(), timeout):attributeValue("AXFocusedApplication")
+    local win = appEl and timed(appEl, timeout):attributeValue("AXFocusedWindow")
+    return win and timed(win, timeout):attributeValue("AXTitle") or nil
+  end,
+  focusedElement = function(timeout)
+    return timed(hs.axuielement.systemWideElement(), timeout):attributeValue("AXFocusedUIElement")
+  end,
+  expose = function() exposeText(hs.application.frontmostApplication()) end,
+  attr = function(el, name, timeout) return timed(el, timeout):attributeValue(name) end,
+  param = function(el, name, arg, timeout) return timed(el, timeout):parameterizedAttributeValue(name, arg) end,
+}
 
---- Read the text before the cursor.
---- Returns text (START-prefixed at the start of the field), or nil + a reason to leave the
---- field alone, or nil + "slow" if the app didn't answer within `budget` seconds.
 local function readContext(budget)
-  local deadline = hs.timer.secondsSinceEpoch() + budget
-  local function late() return hs.timer.secondsSinceEpoch() > deadline end
-  local function timed(el)
-    el:setTimeout(math.max(0.01, deadline - hs.timer.secondsSinceEpoch()))
-    return el
-  end
-
-  if titleExcluded() then return nil, "excluded title" end
-
-  local sys = timed(hs.axuielement.systemWideElement())
-  local el = sys:attributeValue("AXFocusedUIElement")
-  if not el then
-    if late() then return nil, "slow" end
-    local app = hs.application.frontmostApplication()
-    if app then exposeText(app) end
-    el = timed(sys):attributeValue("AXFocusedUIElement")
-  end
-  if late() then return nil, "slow" end
-  if not el then return nil, "no focused element" end
-  timed(el)
-
-  if isCodeField(el) then return nil, "code editor" end
-
-  local range = el:attributeValue("AXSelectedTextRange")
-  if late() then return nil, "slow" end
-  if type(range) ~= "table" or range.location == nil then return nil, "not a text field" end
-
-  -- Only multi-line boxes (chat, notes, email bodies). Single-line fields (address bar,
-  -- search boxes, email, username) and combo boxes (Google's search box) are left alone.
-  local role = el:attributeValue("AXRole")
-  local subrole = el:attributeValue("AXSubrole")
-  if not (role == "AXTextArea" or role == "AXWebArea") or subrole == "AXSearchField" then
-    return nil, "single-line field (" .. tostring(role) .. ")"
-  end
-
-  local loc = range.location
-  if loc == 0 then
-    local value = timed(el):attributeValue("AXValue")
-    if type(value) ~= "string" then return late() and nil or "", late() and "slow" or nil end
-    if not value:match("%S") then return START end                       -- empty field
-    local total = el:attributeValue("AXNumberOfCharacters") or utf8.len(value) or #value
-    if (range.length or 0) >= total then return START end                -- everything selected
-    return ""   -- some apps report 0 wherever the cursor is: don't guess
-  end
-
-  local start = math.max(0, loc - MAX)
-  local text = timed(el):parameterizedAttributeValue("AXStringForRange", { location = start, length = loc - start })
-  if type(text) ~= "string" then
-    if late() then return nil, "slow" end
-    local value = timed(el):attributeValue("AXValue")
-    if type(value) ~= "string" then return late() and nil or "", late() and "slow" or nil end
-    text = R.utf16Sub(value, start, loc)
-  end
-  text = R.normalize(text)
-  if start == 0 then text = START .. text end
-  return text
+  return Context.read(ax, budget, { excludedTitles = obj.excludedTitles, codeClasses = obj.codeClasses })
 end
 
 ---------------------------------------------------------------------------
@@ -244,24 +193,39 @@ end
 
 --- Forget what we know about the cursor. With `delay`, read the field in the background
 --- after that many seconds, so the next keypress doesn't have to wait for the app.
-local function reset(delay)
+--- Calls in quick succession (a held arrow key) share one read.
+--- With `waitForPause`, keys pass through untouched until the read has happened (used when the
+--- app is slow, so the read is sure to include everything typed meanwhile).
+local function reset(delay, waitForPause)
   if S.engine then S.engine:reset() end
   S.generation = S.generation + 1
+  S.waiting = waitForPause and true or false
+  if obj._prefetch then obj._prefetch:stop() obj._prefetch = nil end
   if delay and S.enabled then
     local gen = S.generation
     obj._prefetch = hs.timer.doAfter(delay, function()
+      obj._prefetch = nil
       if S.generation ~= gen or not S.engine or not S.engine:needsContext() then return end
-      local ok, ctx = pcall(readContext, BACKGROUND_TIMEOUT)
-      -- Keep only a good answer. If the field isn't ready yet, the next key asks again.
-      if ok and ctx and S.generation == gen and S.engine:needsContext() then S.engine:setContext(ctx) end
+      local ok, ctx, why = pcall(readContext, BACKGROUND_BUDGET)
+      if S.generation ~= gen or not S.engine:needsContext() then return end
+      if ok and ctx then
+        S.engine:setContext(ctx)
+        S.waiting = false
+      elseif S.waiting and not (ok and why == "slow") then
+        S.engine:setContext(nil)   -- not a field we handle: stay off until the next reset
+        S.waiting = false
+      end
+      -- Otherwise keep only a good answer: the next key asks again (or, when waiting,
+      -- the next pause does).
     end)
   end
 end
 
+local PAUSE = 0.15   -- seconds without typing before reading a slow app's field
+
 local function appExcluded(bundleID)
   if not bundleID then return false end
-  if sets.disabled[bundleID] then return true end
-  if sets.apps[bundleID] then return true end
+  if sets.disabled[bundleID] or sets.apps[bundleID] then return true end
   for _, prefix in ipairs(sets.appPrefixes) do
     if bundleID:sub(1, #prefix) == prefix then return true end
   end
@@ -311,17 +275,20 @@ end
 --- Returns true to swallow the key (because we typed a corrected version ourselves).
 local function handleKey(event)
   if event:getProperty(props.eventSourceUserData) == MARK then return false end
-  if not S.enabled or S.usingIME then return false end
-
-  local app = hs.application.frontmostApplication()
-  if app and appExcluded(app:bundleID()) then return false end
+  if appExcluded(S.frontID) then return false end
+  if hs.keycodes.currentMethod() then return false end   -- Chinese/Japanese/Korean... input methods
 
   local E = S.engine
   local flags = event:getFlags()
   local code = event:getKeyCode()
 
-  -- Shortcuts (paste, undo, select all...) and cursor movement: read the field again.
-  if flags.cmd or flags.ctrl or flags.alt or moveKeys[code] then reset(0.1) return false end
+  -- Cmd/Ctrl shortcuts: paste, undo, select all, find, new tab... may change the text or the
+  -- focus, so read the field again. Copy, save and text styles don't.
+  if flags.cmd or flags.ctrl then
+    if not harmlessShortcuts[code] then reset(0.1) end
+    return false
+  end
+  if moveKeys[code] then reset(0.1) return false end
 
   -- Return and Tab finish the word, then we read the field again: Return might have sent a
   -- message, picked an autocomplete item or started a new line.
@@ -332,9 +299,16 @@ local function handleKey(event)
     return swallowed
   end
 
-  if code == keys["forwarddelete"] then return false end   -- text before the cursor is unchanged
-  if code == keys["delete"] then E:delete() return false end
+  -- The app was slow: let keys through untouched and read the field after a pause in typing.
+  if S.waiting then reset(PAUSE, true) return false end
 
+  if code == keys["forwarddelete"] then return false end   -- text before the cursor is unchanged
+  if code == keys["delete"] then
+    if flags.alt then reset(0.1) else E:delete() end        -- Option+Delete removes a whole word
+    return false
+  end
+
+  -- Everything else types a character. That includes Option+letter (ą, å, é on many layouts).
   local ch = event:getCharacters()
   if not ch or ch == "" then return false end
   local okcp, cp = pcall(utf8.codepoint, ch)
@@ -346,7 +320,7 @@ local function handleKey(event)
     if ok and ctx then
       E:setContext(ctx)
     elseif ok and why == "slow" then
-      reset(0.05)   -- the app is slow: let this key through and read in the background
+      reset(PAUSE, true)   -- the app is slow: let keys through, read after a pause in typing
       return false
     else
       E:setContext(nil)
@@ -361,14 +335,14 @@ end
 -- Menu bar
 
 local function disabledList()
-  return hs.settings.get(SETTINGS_KEY) or {}
+  return hs.settings.get(SETTINGS_DISABLED) or {}
 end
 
 local function setDisabled(bundleID, off)
   local list = {}
   for _, id in ipairs(disabledList()) do if id ~= bundleID then list[#list + 1] = id end end
   if off then list[#list + 1] = bundleID end
-  hs.settings.set(SETTINGS_KEY, list)
+  hs.settings.set(SETTINGS_DISABLED, list)
   sets.disabled = R.toSet(list)
   reset()
 end
@@ -402,6 +376,16 @@ end
 ---------------------------------------------------------------------------
 -- Public API
 
+local function startTaps()
+  if obj._keyTap then obj._keyTap:start() end
+  if obj._mouseTap then obj._mouseTap:start() end
+end
+
+local function stopTaps()
+  if obj._keyTap then obj._keyTap:stop() end
+  if obj._mouseTap then obj._mouseTap:stop() end
+end
+
 --- AutoCapitalize:start()
 --- Method
 --- Starts watching the keyboard. Settings are read here, so change them before calling this.
@@ -421,6 +405,7 @@ function obj:start()
     fixDoubleCapitals = self.fixDoubleCapitals,
     listItems = self.listItems,
   })
+  S.enabled = hs.settings.get(SETTINGS_ENABLED) ~= false
 
   self._keyTap = hs.eventtap.new({ types.keyDown }, function(event)
     local ok, result = pcall(handleKey, event)
@@ -441,25 +426,25 @@ function obj:start()
 
   self._appWatcher = hs.application.watcher.new(function(_, kind, app)
     if kind == hs.application.watcher.activated then
-      if app then exposeText(app) end
+      S.frontID = app and app:bundleID()
       reset(0.2)
+      -- Ask the app to share its text (once per app), outside of any key press.
+      obj._expose = hs.timer.doAfter(0, function() exposeText(app) end)
+    elseif kind == hs.application.watcher.terminated and app then
+      S.exposed[app:pid()] = nil
     end
   end)
 
-  local function checkIME() S.usingIME = hs.keycodes.currentMethod() ~= nil end
-  checkIME()
-  hs.keycodes.inputSourceChanged(function() checkIME() reset() end)
-  self._watchingInput = true
-
   local front = hs.application.frontmostApplication()
-  if front then exposeText(front) end
+  S.frontID = front and front:bundleID()
+  exposeText(front)
 
-  self._keyTap:start()
-  self._mouseTap:start()
   self._appWatcher:start()
+  if S.enabled then startTaps() end
 
   -- macOS switches an event tap off if it is ever too slow. Switch it back on.
   self._watchdog = hs.timer.doEvery(5, function()
+    if not S.enabled then return end
     if self._keyTap and not self._keyTap:isEnabled() then reset() self._keyTap:start() end
     if self._mouseTap and not self._mouseTap:isEnabled() then self._mouseTap:start() end
   end)
@@ -476,21 +461,22 @@ end
 --- Method
 --- Stops watching the keyboard and removes the menu bar item.
 function obj:stop()
-  for _, name in ipairs({ "_keyTap", "_mouseTap", "_appWatcher", "_watchdog", "_prefetch" }) do
+  for _, name in ipairs({ "_keyTap", "_mouseTap", "_appWatcher", "_watchdog", "_prefetch", "_expose" }) do
     if self[name] then self[name]:stop() self[name] = nil end
   end
   if self._menubar then self._menubar:delete() self._menubar = nil end
-  if self._watchingInput then hs.keycodes.inputSourceChanged(nil) self._watchingInput = false end
   reset()
   return self
 end
 
 --- AutoCapitalize:toggle()
 --- Method
---- Turns capitalizing on or off (the keyboard watcher keeps running).
+--- Turns capitalizing on or off. The choice is remembered across Hammerspoon restarts.
 function obj:toggle()
   S.enabled = not S.enabled
+  hs.settings.set(SETTINGS_ENABLED, S.enabled)
   reset()
+  if S.enabled then startTaps() else stopTaps() end
   updateMenubar()
   hs.alert.show("Auto-Capitalize " .. (S.enabled and "on" or "off"))
   return self

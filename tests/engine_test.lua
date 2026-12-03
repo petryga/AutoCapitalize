@@ -146,3 +146,21 @@ typed("suppress ends at punctuation", "end. t\b, so. now", "End. , so. Now")
 typed("inline code", "run `ls. foo` now", "Run `ls. foo` now")
 typed("accented start", "żółw. ćma", "Żółw. Ćma")
 typed("Cyrillic", "привет. мир", "Привет. Мир")
+
+---------------------------------------------------------------------------
+-- The second review's cases
+
+typed("OAuth", "use OAuth here. ok", "Use OAuth here. Ok")
+typed("XPath", "try XPath. done", "Try XPath. Done")
+typed("IPhone mid-sentence", "my IPhone is new", "My iPhone is new")
+
+-- inline code whose opening backtick is far back: the window used to lose it
+typed("long inline code closed", "run `some_long_function_name_with_many_parts()`. then", "Run `some_long_function_name_with_many_parts()`. Then")
+typed("long inline code still open", "run `some_long_function_name_with_many_parts(). then", "Run `some_long_function_name_with_many_parts(). then")
+-- context from the app with an open backtick long before the cursor
+typed("open backtick in context", "x. then", "x. then", "\nsee `" .. string.rep("a", 150) .. " ")
+typed("closed backtick in context", "x. then", "x. Then", "\nsee `" .. string.rep("a", 150) .. "` ")
+-- deleting a backtick reopens / closes code
+typed("delete closing backtick", "a `b`\b. then", "A `b. then")
+-- deleting a line break: the engine asks the app again
+typed("delete line break", "one\n\b. two", "One. Two")
