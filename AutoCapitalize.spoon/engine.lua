@@ -60,9 +60,6 @@ end
 
 function E:inCode() return self.ticks == 1 end
 
---- What the engine believes is before the cursor (R.START in front at the start of a field).
-function E:textBefore() return self.buffer or "" end
-
 function E:trim()
   if #self.buffer > KEEP * 8 then   -- bytes: cheap to check; at most 4 bytes per character
     self.buffer = self.buffer:sub(utf8.offset(self.buffer, -KEEP) or 1)

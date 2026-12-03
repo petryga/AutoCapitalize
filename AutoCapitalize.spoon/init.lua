@@ -317,15 +317,6 @@ end
 local function perform(action, event, flags)
   if not action then return false end
   if action.upper then
-    -- Check with the app that the text before the cursor is what we think it is. If it isn't
-    -- (a click we missed, dictation, a code editor we didn't recognise), or the app can't say,
-    -- let the letter through as typed.
-    local ok, actual = pcall(Context.textBeforeCursor, ax, TAP_BUDGET, 8)
-    if not ok or not R.bufferMatches(S.engine:textBefore(), actual) then
-      log("skipped capital: the field doesn't match")
-      reset(0.1)
-      return false
-    end
     flags.shift = true
     event:setFlags(flags)
     event:setUnicodeString(action.upper)

@@ -142,7 +142,7 @@ eq("cache: verdict kept", cache.verdict, "ok")
 eq("cache: fewer calls the second time", #calls - first < first, true)
 
 ---------------------------------------------------------------------------
--- Interview safety: checking the text before a rewrite
+-- Checking the text before a rewrite
 
 local function before(setup2, n, budget)
   return C.textBeforeCursor(fakeAX(setup2), budget or 0.1, n)

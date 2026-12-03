@@ -294,21 +294,6 @@ function R.wordEndFix(word, auto, delimiter, before, opts)
   return nil
 end
 
---- Does what the app reports before the cursor (`actual`, up to n characters) agree with what
---- the engine believes is there (`buffer`)? Used to double-check before typing a capital.
-function R.bufferMatches(buffer, actual)
-  if type(actual) ~= "string" then return false end
-  local n = utf8.len(actual) or #actual
-  local len = utf8.len(buffer) or #buffer
-  if len <= n + 1 and buffer:sub(1, 1) == R.START then
-    -- the buffer reaches back to the start of the field (or of a line)
-    return actual == buffer:sub(2) or endsWith(actual, buffer)
-  end
-  if len < n then return false end   -- we know less than the app shows: can't be sure
-  local cut = utf8.offset(buffer, -n)
-  return cut ~= nil and buffer:sub(cut) == actual
-end
-
 --- Substring by UTF-16 positions (what macOS Accessibility uses), 0-based, [from, to).
 function R.utf16Sub(s, from, to)
   local unit, startByte, endByte = 0, nil, nil

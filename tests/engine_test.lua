@@ -184,7 +184,7 @@ typed("p.m. then thanks", "at 5 p.m. thanks ", "At 5 p.m. Thanks ")
 typed("Vietnamese", "ừ. ơi", "Ừ. Ơi")
 
 ---------------------------------------------------------------------------
--- Interview safety: code-like lines keep words as typed
+-- Code-like lines keep words as typed
 
 typed("for (i, j) keeps i", "loop for (i, j) ok", "Loop for (i, j) ok")
 typed("arr[i] keeps i", "use arr[i] now", "Use arr[i] now")
