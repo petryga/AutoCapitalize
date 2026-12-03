@@ -66,7 +66,8 @@ obj.excludedTitles = {
 --- AutoCapitalize.codeClasses
 --- Variable
 --- CSS classes that mark a code editor inside a web page or Electron app.
-obj.codeClasses = { "inputarea", "monaco", "cm-content", "CodeMirror", "ace_text-input" }
+obj.codeClasses = { "inputarea", "monaco", "cm-content", "cm-editor", "CodeMirror", "ace_text-input",
+                    "xterm" }
 
 --- AutoCapitalize.lowercaseWords
 --- Variable
@@ -134,6 +135,7 @@ obj.logger = hs.logger.new("AutoCap", "warning")
 local MARK = 0x41434150                 -- marks keys this Spoon types itself
 local SETTINGS_DISABLED = "AutoCapitalize.disabledApps"
 local SETTINGS_ENABLED = "AutoCapitalize.enabled"
+local SETTINGS_RESUME = "AutoCapitalize.resumeAt"
 -- Reading a field inside the key handler holds the key until the app answers, so it gets a
 -- tight budget. Background reads (after clicks, Return, app switches) can wait longer.
 local TAP_BUDGET = 0.1
@@ -156,7 +158,9 @@ local function keySet(names)
 end
 
 local moveKeys = keySet({ "left", "right", "up", "down", "escape", "home", "end", "pageup", "pagedown", "help" })
--- Cmd/Ctrl shortcuts that change neither the text nor the focus: copy, save, bold, italic, underline.
+-- Plain Cmd shortcuts that change neither the text nor the focus: copy, save, bold, italic,
+-- underline. With any other modifier (Cmd+Opt+I opens DevTools) or with Ctrl (Ctrl+B moves the
+-- cursor) they count as a change.
 local harmlessShortcuts = keySet({ "c", "s", "b", "i", "u" })
 
 local S = {
@@ -243,6 +247,7 @@ local function reset(delay, waitForPause, trustStart)
     obj._prefetch = hs.timer.doAfter(delay, function()
       obj._prefetch = nil
       if S.generation ~= gen or not S.engine or not S.engine:needsContext() then return end
+      if appExcluded(S.frontID) or usingIME() then return end
       local ok, ctx, why, selected = pcall(readContext, BACKGROUND_BUDGET)
       if S.generation ~= gen or not S.engine:needsContext() then return end
       if ok and ctx then
@@ -264,6 +269,7 @@ local function appExcluded(bundleID)
   if not bundleID then return false end
   local cached = S.excludedCache[bundleID]
   if cached ~= nil then return cached end
+  if not sets.apps then return false end
   local excluded = (sets.disabled[bundleID] or sets.apps[bundleID]) and true or false
   if not excluded then
     for _, prefix in ipairs(sets.appPrefixes) do
@@ -311,6 +317,15 @@ end
 local function perform(action, event, flags)
   if not action then return false end
   if action.upper then
+    -- Check with the app that the text before the cursor is what we think it is. If it isn't
+    -- (a click we missed, dictation, a code editor we didn't recognise), or the app can't say,
+    -- let the letter through as typed.
+    local ok, actual = pcall(Context.textBeforeCursor, ax, TAP_BUDGET, 8)
+    if not ok or not R.bufferMatches(S.engine:textBefore(), actual) then
+      log("skipped capital: the field doesn't match")
+      reset(0.1)
+      return false
+    end
     flags.shift = true
     event:setFlags(flags)
     event:setUnicodeString(action.upper)
@@ -352,7 +367,7 @@ local function handleKey(event)
   if flags.cmd or flags.ctrl then
     if flags.cmd and (code == keys["up"] or code == keys["home"]) then
       reset(0.1, false, true)   -- jumped to the start of the field: a position of 0 is real
-    elseif not harmlessShortcuts[code] then
+    elseif not (harmlessShortcuts[code] and flags.cmd and not (flags.ctrl or flags.alt or flags.shift)) then
       reset(0.1)
     end
     return false
@@ -456,7 +471,7 @@ local function startTaps()
   if obj._mouseTap then obj._mouseTap:start() end
   -- macOS switches an event tap off if it is ever too slow. Switch it back on.
   if obj._watchdog then obj._watchdog:stop() end
-  obj._watchdog = hs.timer.doEvery(5, function()
+  obj._watchdog = hs.timer.doEvery(2, function()
     if obj._keyTap and not obj._keyTap:isEnabled() then reset() obj._keyTap:start() end
     if obj._mouseTap and not obj._mouseTap:isEnabled() then obj._mouseTap:start() end
   end)
@@ -512,7 +527,7 @@ function obj:start()
   self._appWatcher = hs.application.watcher.new(function(_, kind, app)
     if kind == hs.application.watcher.activated then
       S.frontID = app and app:bundleID()
-      exposeText(app)   -- ask the app to share its text (once per app)
+      if not appExcluded(S.frontID) then exposeText(app) end   -- ask it to share its text (once)
       reset(0.2)
     elseif kind == hs.application.watcher.terminated and app then
       S.exposed[app:pid()] = nil
@@ -521,10 +536,16 @@ function obj:start()
 
   local front = hs.application.frontmostApplication()
   S.frontID = front and front:bundleID()
-  exposeText(front)
+  if not appExcluded(S.frontID) then exposeText(front) end
 
   self._appWatcher:start()
   if S.enabled then startTaps() end
+  -- Paused for a while before Hammerspoon restarted: keep the pause, or end it if it's over.
+  S.resumeAt = hs.settings.get(SETTINGS_RESUME)
+  if S.resumeAt then
+    if S.enabled then S.resumeAt = nil hs.settings.clear(SETTINGS_RESUME)
+    else self:_scheduleResume() end
+  end
 
 
   if self.showMenubar then
@@ -551,7 +572,9 @@ end
 --- Method
 --- Turns capitalizing on or off. The choice is remembered across Hammerspoon restarts.
 function obj:toggle()
-  if self._resume and not S.enabled then self._resume:stop() self._resume = nil end
+  -- turning it on by hand ends a pause
+  if self._resume then self._resume:stop() self._resume = nil end
+  if S.resumeAt then S.resumeAt = nil hs.settings.clear(SETTINGS_RESUME) end
   S.enabled = not S.enabled
   hs.settings.set(SETTINGS_ENABLED, S.enabled)
   reset()
@@ -564,15 +587,22 @@ end
 --- AutoCapitalize:pause(seconds)
 --- Method
 --- Turns capitalizing off, and back on after `seconds` (for an interview or a coding test).
+--- Does nothing if it's already off. The pause survives a Hammerspoon restart.
 function obj:pause(seconds)
-  if S.enabled then self:toggle() end
+  if not S.enabled then return self end
+  self:toggle()
   S.resumeAt = os.time() + seconds
-  if self._resume then self._resume:stop() end
-  self._resume = hs.timer.doAfter(seconds, function()
-    self._resume = nil
-    if not S.enabled then self:toggle() end
-  end)
+  hs.settings.set(SETTINGS_RESUME, S.resumeAt)
+  self:_scheduleResume()
   return self
+end
+
+function obj:_scheduleResume()
+  if self._resume then self._resume:stop() end
+  self._resume = hs.timer.doAfter(math.max(1, S.resumeAt - os.time()), function()
+    self._resume = nil
+    if not S.enabled then self:toggle() end   -- toggle also clears the saved pause
+  end)
 end
 
 --- AutoCapitalize:isEnabled()
@@ -582,10 +612,15 @@ function obj:isEnabled() return S.enabled end
 
 --- AutoCapitalize:bindHotkeys(mapping)
 --- Method
---- Binds hotkeys. Supported key: `toggle`.
+--- Binds hotkeys. Supported keys: `toggle` (on/off), `pause` (off for 1 hour; on again if off).
 --- Example: `spoon.AutoCapitalize:bindHotkeys({ toggle = { { "ctrl", "alt", "cmd" }, "c" } })`
 function obj:bindHotkeys(mapping)
-  hs.spoons.bindHotkeysToSpec({ toggle = function() self:toggle() end }, mapping)
+  hs.spoons.bindHotkeysToSpec({
+    toggle = function() self:toggle() end,
+    pause = function()
+      if S.enabled then self:pause(3600) else self:toggle() end
+    end,
+  }, mapping)
   return self
 end
 

@@ -153,3 +153,7 @@ eq("before: fallback to AXValue", before({ field = textArea("my iphone", 9), noS
 eq("before: selection -> nil", before({ field = textArea("abc", 1, 1) }, 2), nil)
 eq("before: no field -> nil", before({ field = nil }, 2), nil)
 eq("before: slow -> nil", before({ field = textArea("so i", 4), slow = { AXSelectedTextRange = true } }, 2), nil)
+
+eq("title match ignores case", reason({ title = "Technical interview – Zoom", field = textArea("", 0) }), "text: \n")
+local opts2 = { excludedTitles = { "Interview" } }
+eq("title match ignores case (excluded)", select(2, C.read(fakeAX({ title = "Technical interview", field = textArea("", 0) }), 0.1, opts2)), "excluded title")

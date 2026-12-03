@@ -47,7 +47,8 @@ If it capitalizes something you didn't want, press **Delete** right after it and
 
 - **Terminals, code editors and IDEs:** Terminal, iTerm2, Warp, Ghostty, kitty, Alacritty, WezTerm, VS Code, Cursor, Windsurf, Zed, Xcode, all JetBrains IDEs, Sublime Text, Nova, BBEdit and more.
 - **API and database tools:** Postman, Insomnia, Bruno, Paw/RapidAPI, TablePlus, DBeaver, Sequel Ace, Postico, MongoDB Compass, Beekeeper Studio, pgAdmin, RedisInsight and more.
-- **Code editors inside web pages and apps** (Monaco, CodeMirror, Ace): the GitHub web editor, the DevTools console, CodePen.
+- **Code editors inside web pages and apps** (Monaco, CodeMirror, Ace, xterm): the GitHub web editor, the DevTools console, CodePen, terminals in the browser.
+- **Indented lines:** a line that starts with spaces or a tab is most likely code, so its first letter stays as typed.
 - **Websites where capitals get in the way:** Google Docs, Sheets and Slides (Docs has its own setting), Colab, Jupyter, vscode.dev, github.dev, CodeSandbox, Replit, LeetCode, HackerRank, CoderPad, CodeSignal, NeetCode, Codewars, Exercism.
 - **Coding tests, interview tools and whiteboards:** Codility, HackerEarth, Coderbyte, TestDome, Karat, Woven, CodeInterview, StrataScratch, DataLemur, Qualified, interviewing.io, HireVue, Excalidraw, Miro, FigJam, draw.io.
 - **Single-line fields:** the browser address bar, Google search, search boxes, email and username fields. Only multi-line boxes (chats, notes, email bodies) are capitalized.
@@ -56,10 +57,10 @@ If it capitalizes something you didn't want, press **Delete** right after it and
 
 ### During an interview or a coding test
 
-It's built so it can't garble your text: before it deletes anything to fix a word, it asks the app what's before the cursor and goes ahead only if that matches the word exactly. If the app doesn't answer in time, it leaves the word as typed. Still, to be sure:
+It's built so it can't garble your text. Before it types a capital or fixes a word, it asks the app what's before the cursor, and goes ahead only if that matches what it expects. If it doesn't match, or the app doesn't answer in time, your typing goes through unchanged. On lines that look like code (`arr[i]`, `for i in`, `x = i`) words stay as typed. Still, to be sure:
 
-- Choose **Turn off for 1 hour** in the **Aa** menu. It turns itself back on afterwards.
-- Or add words from the window titles you use to `excludedTitles` (for example `"Interview"` or `"Assessment"`).
+- Choose **Turn off for 1 hour** in the **Aa** menu, or bind the `pause` hotkey (below). It turns itself back on afterwards, even if Hammerspoon restarts in between.
+- Or add words from the window titles you use to `excludedTitles`, for example `"Interview"` or `"Assessment"`. Titles are matched ignoring case.
 
 The full list is in [`AutoCapitalize.spoon/init.lua`](AutoCapitalize.spoon/init.lua), and you can add to it (see [Settings](#settings)).
 
@@ -93,7 +94,10 @@ AutoCapitalize needs Accessibility permission, which lets it see what you type. 
 3. **Turn it on.** Add this to `~/.hammerspoon/init.lua`:
    ```lua
    hs.loadSpoon("AutoCapitalize")
-   spoon.AutoCapitalize:bindHotkeys({ toggle = { { "ctrl", "alt", "cmd" }, "c" } })
+   spoon.AutoCapitalize:bindHotkeys({
+     toggle = { { "ctrl", "alt", "cmd" }, "c" },   -- on / off
+     pause  = { { "ctrl", "alt", "cmd" }, "p" },   -- off for 1 hour (on again if it's off)
+   })
    spoon.AutoCapitalize:start()
    ```
 
@@ -160,7 +164,7 @@ spoon.AutoCapitalize.logger.setLogLevel("debug")
 - It watches key presses with a Hammerspoon event tap and keeps the last few characters you typed in memory (never more than about 50, never saved).
 - When it doesn't know what's before the cursor, for example after a click, Return or switching apps, it asks the app through the macOS Accessibility API. It reads only the characters just before the cursor. It does this in the background right after the click, so typing doesn't wait.
 - If an app is slow to answer (more than 0.1 s), your keys go through untouched, and it asks again once you pause typing. It never holds up your typing to wait for a slow app.
-- To capitalize, it changes the key you pressed into its capital before the app sees it. To fix a whole word (`iphone`, `i'm`, `THe`), it first checks with the app that the word is really there before the cursor, then deletes it and types the fixed version.
+- To capitalize, it first checks with the app that the text before the cursor is what it expects, then changes the key you pressed into its capital before the app sees it. To fix a whole word (`iphone`, `i'm`, `THe`), it checks the same way that the word is really there, then deletes it and types the fixed version.
 - Chrome and Electron apps (Slack, Discord, Notion) only show their text to other apps when asked, so it turns that on for them.
 
 The code is split so most of it can be tested without a Mac:
@@ -173,7 +177,7 @@ The code is split so most of it can be tested without a Mac:
 ## Known limits
 
 - **It only knows what you type.** Text added by dictation, autocorrect, paste or snippet tools isn't tracked. After these, it reads the field again before the next capital.
-- **Some apps don't share their text.** In those apps it only capitalizes after a sentence end you typed, not at the very start of the box.
+- **Some apps don't share their text.** It can't check what's before the cursor there, so it doesn't capitalize in them.
 - **Chrome's accessibility mode** (needed to read Chrome pages) can make window-management tools like Rectangle animate Chrome windows a little slower.
 - **Other words** that start lowercase need to be in `lowercaseWords`, or undone with Delete each time.
 - **Only English abbreviations** are built in. Add your language's with `abbreviations`.

@@ -7,8 +7,8 @@ local eq = test.eq
 
 local capitalize = {
   -- start of a field or line
-  { "\n", true }, { "\n  ", true }, { "hello\n", true }, { "\n(", true }, { '\n"', true },
-  { "\n\t", true },                                  -- indented line
+  { "\n", true }, { "\n  ", false }, { "hello\n", true }, { "\n(", true }, { '\n"', true },
+  { "\n\t", false },                                  -- indented line
   -- sentence ends
   { "end. ", true }, { "end! ", true }, { "what? ", true }, { "end.  ", true }, { "?! ", true },
   { "end.\u{00A0}", true },                          -- non-breaking space (Chrome, Option+Space)
@@ -176,3 +176,23 @@ eq("looksLikeCode prose", R.looksLikeCode("so i think, yes"), false)
 eq("looksLikeCode only current line", R.looksLikeCode("x = 1\nso i"), false)
 eq("after etc.", R.afterSentenceAbbreviation("apples etc. ", R.sentenceEndingAbbreviations), true)
 eq("after e.g.", R.afterSentenceAbbreviation("see e.g. ", R.sentenceEndingAbbreviations), false)
+
+---------------------------------------------------------------------------
+-- Fourth review
+local sc = function(b) return R.shouldCapitalize(b) end
+eq("indented line: no capital", sc("\n    "), false)
+eq("tab indent: no capital", sc("x\n\t"), false)
+eq("plain new line: capital", sc("x\n"), true)
+eq("after inc.", sc("Acme Inc. "), false)
+eq("after ph.d.", sc("a Ph.D. "), false)
+eq("for i stays", R.wordEndFix("i", nil, " ", "for "), nil)
+eq("let i stays", R.wordEndFix("i", nil, " ", "so let "), nil)
+eq("so i still I", R.wordEndFix("i", nil, " ", "so "), "I")
+eq("matches: same tail", R.bufferMatches("\nHello. World. ", "World. "), true)
+eq("matches: field start", R.bufferMatches("\nok. ", "ok. "), true)
+eq("matches: line start", R.bufferMatches("\n", "prev\n"), true)
+eq("matches: empty field", R.bufferMatches("\n", ""), true)
+eq("no match: different text", R.bufferMatches("\nHello. World. ", "x = 1; "), false)
+eq("no match: app can't say", R.bufferMatches("\nok. ", nil), false)
+eq("no match: we know too little", R.bufferMatches("ok. ", "abc ok. "), false)
+eq("no match: line start but text after it", R.bufferMatches("\n", "prev\nx"), false)

@@ -17,6 +17,7 @@ R.closers = { '"', "'", ")", "]", "}", "”", "’", "»" }
 R.defaultAbbreviations = {
   "e.g.", "i.e.", "etc.", "vs.", "approx.", "a.m.", "p.m.", "cf.", "viz.",
   "mr.", "mrs.", "ms.", "dr.", "prof.", "jr.", "sr.", "st.",
+  "inc.", "ltd.", "dept.", "ph.d.", "al.",
 }
 
 --- Abbreviations that often end a sentence too ("Bring pens, paper, etc. Then leave").
@@ -50,6 +51,8 @@ R.defaultDoubleCapsOK = {
 local SCHEMES = { http = ":", https = ":", ftp = ":", mailto = ":", www = "." }
 
 --- Keys after a lone "i" that make it "I". Not "." so that "i.e." stays.
+local CODE_WORDS = { ["for"] = true, ["let"] = true, ["int"] = true, ["var"] = true,
+                     ["const"] = true, ["each"] = true, ["foreach"] = true, ["auto"] = true }
 local I_TRIGGERS = { [" "] = true, [","] = true, ["'"] = true, ["’"] = true, ["!"] = true,
                      ["?"] = true, [";"] = true, [":"] = true, [")"] = true,
                      ["\n"] = true, ["\t"] = true }
@@ -155,10 +158,10 @@ function R.shouldCapitalize(buf, opts)
 
   local s = stripSuffixes(buf, R.openers)          -- '. "hello' and '. (hello'
   local t = s:gsub(" +$", "")
-  if endsWith(t, R.START) then return true end      -- start of field or line
-
-  local untabbed = t:gsub("\t+$", "")               -- tab: only at the start of a line (indent)
-  if #untabbed < #t then return endsWith(untabbed, R.START) end
+  -- Start of the field or a line. Not after indentation: an indented line is most likely code
+  -- in an editor we didn't recognise ("    return x" must not become "Return").
+  if endsWith(t, R.START) then return #t == #s end
+  if t:match("\t+$") then return false end
 
   if opts.listItems ~= false then                   -- "- item", "* item", "1) item", "- [ ] item"
     local line = t:match("\n([^\n]*)$")
@@ -278,7 +281,10 @@ function R.wordEndFix(word, auto, delimiter, before, opts)
                      or endsWith(before, "“") or endsWith(before, "‘")
     -- "(i, j)" and "(i)" are code or list markers, not the pronoun
     local listy = prev == "(" and (delimiter == "," or delimiter == ")")
-    if boundary and not inCode and not listy then return "I" end
+    -- "for i in", "let i =", "int i": a loop variable in a technical explanation
+    local prevWord = before:match("(%a+)[ \t]+$")
+    local codeWord = prevWord and CODE_WORDS[prevWord:lower()]
+    if boundary and not inCode and not listy and not codeWord then return "I" end
   end
   -- "THe" -> "The". Not when we added the first capital: then a capital second letter was
   -- typed on purpose ("iPhone"-style names).
@@ -286,6 +292,21 @@ function R.wordEndFix(word, auto, delimiter, before, opts)
     return R.doubleCapsFix(word, opts.doubleCapsOK)
   end
   return nil
+end
+
+--- Does what the app reports before the cursor (`actual`, up to n characters) agree with what
+--- the engine believes is there (`buffer`)? Used to double-check before typing a capital.
+function R.bufferMatches(buffer, actual)
+  if type(actual) ~= "string" then return false end
+  local n = utf8.len(actual) or #actual
+  local len = utf8.len(buffer) or #buffer
+  if len <= n + 1 and buffer:sub(1, 1) == R.START then
+    -- the buffer reaches back to the start of the field (or of a line)
+    return actual == buffer:sub(2) or endsWith(actual, buffer)
+  end
+  if len < n then return false end   -- we know less than the app shows: can't be sure
+  local cut = utf8.offset(buffer, -n)
+  return cut ~= nil and buffer:sub(cut) == actual
 end
 
 --- Substring by UTF-16 positions (what macOS Accessibility uses), 0-based, [from, to).

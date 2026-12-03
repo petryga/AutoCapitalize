@@ -115,8 +115,9 @@ end
 
 --- "ok", "slow", or the reason to leave this field alone.
 function C.classify(ax, el, title, opts, get, late)
+  local lowerTitle = title and title:lower()
   for _, t in ipairs(opts.excludedTitles or {}) do
-    if title and title:find(t, 1, true) then return "excluded title" end
+    if lowerTitle and lowerTitle:find(t:lower(), 1, true) then return "excluded title" end
   end
 
   local classes = get(el, "AXDOMClassList")

@@ -192,3 +192,6 @@ typed("(i) list marker keeps i", "see (i) ok", "See (i) ok")
 typed("x = i keeps i", "set x = i now", "Set x = i now")
 typed("THe on code line untouched", "a = THe ", "A = THe ")
 typed("next line is prose again", "x = 1;\nso i ", "X = 1;\nSo I ")
+
+typed("indented code line", "x\n    return y", "X\n    return y")
+typed("for i in range", "loop: for i in range ", "Loop: for i in range ")
