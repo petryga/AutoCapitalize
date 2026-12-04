@@ -5,7 +5,7 @@
 --- Every key method returns an action:
 ---   nil                              let the key through unchanged
 ---   { upper = "T" }                  send the key as this capital instead
----   { old = "Iphone", new = "iPhone" }  delete `old` (before the cursor), type `new`,
+---   { old = "i", new = "I" }       delete `old` (before the cursor), type `new`,
 ---                                    then let the key through
 
 -- init.lua passes the rules module in; the tests use require.
@@ -14,9 +14,6 @@ local R = type(given) == "table" and given or require("rules")
 
 local E = {}
 E.__index = E
-
-local defaultStarters = R.toSet(R.sentenceStarters)
-local defaultStrong = R.toSet(R.strongSentenceStarters)
 
 --- Is the cursor inside a ``` fenced block? Counts fence lines before the current line.
 local function fenceParity(text)
@@ -36,8 +33,7 @@ local function backtickParity(text)
   return n % 2
 end
 
---- opts: abbreviations (set), lowercaseWords (case map), doubleCapsOK (list),
----       capitalizeI, fixDoubleCapitals, listItems (booleans, default true)
+--- opts: abbreviations (set), capitalizeI (boolean, default true)
 function E.new(opts)
   local self = setmetatable({ opts = opts or {} }, E)
   self:reset()
@@ -49,13 +45,11 @@ function E:reset()
   self.buffer = nil     -- text just before the cursor; nil = unknown
   self.off = false      -- leave this field alone until the next reset
   self.pending = nil    -- word whose first letter we capitalized: { typed, cap, text }
-  self.pendingDot = nil -- such a word just ended with "." (could be a domain: "Example.com")
   self.suppress = false -- you deleted our capital: leave the next letter as typed
   self.lastAuto = false -- the last key was a capital we added
   self.ticks = 0        -- backticks on the current line, mod 2 (1 = inside `inline code`)
   self.fenced = false   -- inside a ``` fenced code block
   self.selection = 0    -- characters selected after the cursor (Delete removes them, not one)
-  self.candidate = nil  -- word typed right after "etc. " / "p.m. ": capital if it starts a sentence
 end
 
 function E:needsContext() return self.buffer == nil and not self.off end
@@ -97,35 +91,14 @@ end
 function E:finishWord(delimiter)
   local word, before = R.lastWord(self.buffer)
   local auto = self.pending and self.pending.text == word and self.pending or nil
-  local candidate = self.candidate and self.candidate.text == word
-  local candidateAbbr = self.candidate and self.candidate.abbr
-  self.pending, self.candidate = nil, nil
-  -- "pens, paper, etc. then" -> "Then": a common sentence starter after etc. / a.m. / p.m.
-  local codeLine = R.looksLikeCode(before)
-  local starters = self.opts.sentenceStarters or defaultStarters
-  if candidate and candidateAbbr ~= "etc." then starters = self.opts.strongStarters or defaultStrong end
-  if candidate and not codeLine and starters[word:lower()] then
-    local first = word:sub(1, (utf8.offset(word, 2) or #word + 1) - 1)
-    local upper = R.upperOf(first)
-    if upper then
-      local fixed = upper .. word:sub(#first + 1)
-      if fixed ~= word then
-        self.buffer = before .. fixed
-        return { old = word, new = fixed }
-      end
-    end
-  end
+  self.pending = nil
   local fixed = R.wordEndFix(word, auto, delimiter, before, {
-    lowercaseWords = self.opts.lowercaseWords, capitalizeI = self.opts.capitalizeI,
-    fixDoubleCapitals = self.opts.fixDoubleCapitals, doubleCapsOK = self.opts.doubleCapsOK,
-    inCode = self:inCode() or codeLine,
+    capitalizeI = self.opts.capitalizeI,
+    inCode = self:inCode() or R.looksLikeCode(before),
   })
   if fixed then
     self.buffer = before .. fixed
     return { old = word, new = fixed }
-  end
-  if delimiter == "." and auto then
-    self.pendingDot = { word = word, restored = auto.typed .. word:sub(#auto.cap + 1) }
   end
   return nil
 end
@@ -135,25 +108,7 @@ function E:char(ch)
   if self.off or self.buffer == nil then return nil end
   self.selection = 0   -- typing replaces any selection; the buffer already ends before it
 
-  -- "Example.com": the word before the dot was a domain or file name, not a sentence start.
-  if self.pendingDot then
-    local pd = self.pendingDot
-    self.pendingDot = nil
-    -- "E.g." is an abbreviation, not a domain: keep its capital
-    local start = (pd.word .. "." .. ch):lower()
-    local abbreviation = false
-    for abbr in pairs(self.opts.abbreviations or {}) do
-      if abbr:sub(1, #start) == start then abbreviation = true break end
-    end
-    if R.isWordChar(ch) and not abbreviation and self.buffer:sub(-(#pd.word + 1)) == pd.word .. "." then
-      self.buffer = self.buffer:sub(1, -(#pd.word + 2)) .. pd.restored .. "."
-      self:append(ch)
-      self.lastAuto = false
-      return { old = pd.word .. ".", new = pd.restored .. "." }
-    end
-  end
-
-  -- End of a word: lowercase words, emails and web addresses, lone "i", "THe".
+  -- End of a word: emails and web addresses, lone "i".
   if not R.isWordChar(ch) then
     self.lastAuto, self.suppress = false, false
     local action = self:finishWord(ch)
@@ -177,19 +132,14 @@ function E:char(ch)
   elseif midWord then
     -- nothing to do
   elseif R.shouldCapitalize(self.buffer, { abbreviations = self.opts.abbreviations,
-                                                     listItems = self.opts.listItems,
-                                                     inCode = self:inCode() }) then
+                                           inCode = self:inCode() }) then
     self.pending = { typed = ch, cap = upper, text = upper }
     self.lastAuto = true
     self:append(upper)
     return { upper = upper }
-  elseif not self:inCode() then
-    local abbr = R.afterSentenceAbbreviation(self.buffer, self.opts.sentenceEndingAbbreviations)
-    if abbr then self.candidate = { text = "", abbr = abbr } end
   end
 
   if self.pending then self.pending.text = self.pending.text .. ch end
-  if self.candidate then self.candidate.text = self.candidate.text .. ch end
   self:append(ch)
   return nil
 end
@@ -208,17 +158,14 @@ end
 function E:delete()
   -- With text selected, Delete removes the selection; the text before it stays the same.
   if self.selection > 0 then
-    self.selection, self.lastAuto, self.pending, self.candidate, self.pendingDot = 0, false, nil, nil, nil
+    self.selection, self.lastAuto, self.pending = 0, false, nil
     return
   end
   if self.lastAuto then self.suppress = true end
-  self.lastAuto, self.pendingDot = false, nil
-  for _, field in ipairs({ "pending", "candidate" }) do
-    local w = self[field]
-    if w then
-      w.text = dropLetter(w.text)
-      if w.text == "" and field == "pending" then self.pending = nil end
-    end
+  self.lastAuto = false
+  if self.pending then
+    self.pending.text = dropLetter(self.pending.text)
+    if self.pending.text == "" then self.pending = nil end
   end
   if self.buffer and #self.buffer > 1 then
     local rest, gone = dropLetter(self.buffer)

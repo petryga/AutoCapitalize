@@ -15,9 +15,6 @@ local capitalize = {
   -- quotes and brackets around the sentence end
   { 'said "hi." ', true }, { "said “hi.” ", true }, { "end.) ", true }, { "end.] ", true },
   { 'end. "', true }, { "end. (", true }, { "end. «", true }, { "end. “", true },
-  -- list items at the start of a line
-  { "\n- ", true }, { "\n* ", true }, { "\n+ ", true }, { "\n  - ", true }, { "\n• ", true },
-  { "\n> ", true }, { "\n- [ ] ", true }, { "\n- [x] ", true }, { "\n1) ", true }, { "\n12. ", true },
   -- numbered sentence ends still work
   { "I have 3. ", true },
   -- "no." ends a sentence ("No. 5" is followed by a digit, so it never matters)
@@ -33,7 +30,8 @@ local stayLower = {
   { "e.g. ", false }, { "(e.g. ", false }, { "see i.e. ", false }, { "at 5 p.m. ", false },
   { "and etc. ", false }, { "Dr. ", false }, { "ask Prof. ", false },
   { "Really?\t", false }, { "end.\t", false },                               -- Tab is not a space
-  { "a - ", false }, { "\n-", false }, { "x * ", false },                    -- not list items
+  { "a - ", false }, { "\n-", false }, { "x * ", false },
+  { "\n- ", false }, { "\n1) ", false }, { "\n# ", false },                   -- list items: like the Mac's own
   { "use `foo. ", false }, { "run `a.b ", false },                           -- inside inline code
   { "end, ", false }, { "end; ", false }, { "end: ", false },
 }
@@ -43,8 +41,6 @@ for _, c in ipairs(stayLower) do eq("lowercase after " .. string.format("%q", c[
 
 -- inline code that's closed again
 eq("after closed inline code", R.shouldCapitalize("run `ls`. "), true)
--- list items can be switched off
-eq("list items off", R.shouldCapitalize("\n- ", { listItems = false }), false)
 -- custom abbreviation list
 eq("inCode flag", R.shouldCapitalize("end. ", { inCode = true }), false)
 eq("inCode false overrides backticks", R.shouldCapitalize("x` end. ", { inCode = false }), true)
@@ -63,42 +59,9 @@ local letters = {
 for _, c in ipairs(letters) do eq("upperOf " .. c[1], R.upperOf(c[1]), c[2]) end
 
 ---------------------------------------------------------------------------
--- doubleCapsFix: a whole word, "THe" -> "The"
-
-local doubleCaps = {
-  { "THe", "The" }, { "WHen", "When" }, { "ANd", "And" }, { "ITalian", "Italian" },
-  { "IDs", nil }, { "PCs", nil }, { "UIs", nil }, { "OSes", nil },     -- plurals
-  { "DJing", nil }, { "MCed", nil }, { "GBps", nil }, { "MBps", nil },  -- 2-letter acronyms
-  { "MHz", nil }, { "GHz", nil }, { "THz", nil },                       -- longer entries
-  { "AAA", nil }, { "AAAs", nil }, { "IDEs", nil }, { "USA", nil },     -- 3+ capitals
-  { "The", nil }, { "A", nil }, { "TH", nil }, { "iPhone", nil }, { "THE1", nil },
-}
-for _, c in ipairs(doubleCaps) do eq("doubleCaps " .. c[1], R.doubleCapsFix(c[1]), c[2]) end
-eq("doubleCaps custom OK", R.doubleCapsFix("VRing", { "VR" }), nil)
-for _, w in ipairs({ "OAuth", "XPath", "XQuery", "VMware", "OAuths" }) do eq("doubleCaps " .. w, R.doubleCapsFix(w), nil) end
-
----------------------------------------------------------------------------
 -- wordEndFix: rewrite a word when it ends
 
 local auto = function(typed) return { typed = typed, cap = R.upperOf(typed) } end
-
--- words that stay lowercase (we capitalized them, then saw the whole word)
-eq("iphone -> iPhone", R.wordEndFix("Iphone", auto("i"), " ", "\n"), "iPhone")
-eq("IPhone -> iPhone", R.wordEndFix("IPhone", auto("i"), " ", "\n"), "iPhone")
-eq("ios -> iOS", R.wordEndFix("Ios", auto("i"), " ", "\n"), "iOS")
-eq("ebay -> eBay", R.wordEndFix("Ebay", auto("e"), ",", "\n"), "eBay")
-eq("npm restored", R.wordEndFix("Npm", auto("n"), " ", "\n"), "npm")
-eq("THe after our capital kept", R.wordEndFix("THe", auto("t"), " ", "\n"), nil)
-eq("THe typed by you fixed", R.wordEndFix("THe", nil, " ", "so "), "The")
-eq("IPhone mid-sentence -> iPhone", R.wordEndFix("IPhone", nil, " ", "my "), "iPhone")
-eq("EBay mid-sentence -> eBay", R.wordEndFix("EBay", nil, " ", "on "), "eBay")
-eq("IOS all caps kept", R.wordEndFix("IOS", nil, " ", "Cisco "), nil)
-eq("inCode flag wins", R.wordEndFix("THe", nil, " ", "so ", { inCode = true }), nil)
-eq("inCode false wins", R.wordEndFix("THe", nil, " ", "`x ", { inCode = false }), "The")
-eq("double caps off", R.wordEndFix("THe", nil, " ", "so ", { fixDoubleCapitals = false }), nil)
-eq("double caps in code", R.wordEndFix("THe", nil, " ", "`x "), nil)
-eq("ordinary word kept", R.wordEndFix("Hello", auto("h"), " ", "\n"), nil)
-eq("not ours: kept", R.wordEndFix("Iphone", nil, " ", "\n"), nil)
 
 -- emails and web addresses
 eq("email restored", R.wordEndFix("John", auto("j"), "@", "\n"), "john")
@@ -122,7 +85,9 @@ eq("hi untouched", R.wordEndFix("hi", nil, " ", "say "), nil)
 eq("i in inline code", R.wordEndFix("i", nil, " ", "for `"), nil)
 eq("i in code after space", R.wordEndFix("i", nil, " ", "`for "), nil)
 eq("capitalizeI off", R.wordEndFix("i", nil, " ", "so ", { capitalizeI = false }), nil)
-eq("custom lowercase word", R.wordEndFix("Foo", auto("f"), " ", "\n", { lowercaseWords = R.toCaseMap({ "fOO" }) }), "fOO")
+eq("ordinary word kept", R.wordEndFix("Hello", auto("h"), " ", "\n"), nil)
+eq("iphone left as typed", R.wordEndFix("Iphone", auto("i"), " ", "\n"), nil)
+eq("THe left as typed", R.wordEndFix("THe", nil, " ", "so "), nil)
 eq("i then Return", R.wordEndFix("i", nil, "\n", "ok "), "I")
 eq("i then Tab", R.wordEndFix("i", nil, "\t", "ok "), "I")
 
@@ -174,8 +139,6 @@ eq("looksLikeCode ()", R.looksLikeCode("call f()"), true)
 eq("looksLikeCode ->", R.looksLikeCode("a -> b"), true)
 eq("looksLikeCode prose", R.looksLikeCode("so i think, yes"), false)
 eq("looksLikeCode only current line", R.looksLikeCode("x = 1\nso i"), false)
-eq("after etc.", R.afterSentenceAbbreviation("apples etc. ", R.sentenceEndingAbbreviations), "etc.")
-eq("after e.g.", R.afterSentenceAbbreviation("see e.g. ", R.sentenceEndingAbbreviations), false)
 
 ---------------------------------------------------------------------------
 -- Fourth review
@@ -194,14 +157,6 @@ eq("isWordChar a", R.isWordChar("a"), true)
 eq("isWordChar é", R.isWordChar("é"), true)
 eq("isWordChar dot", R.isWordChar("."), false)
 
--- two-letter acronyms allow only common endings
-eq("IDea fixed", R.doubleCapsFix("IDea"), "Idea")
-eq("PReview fixed", R.doubleCapsFix("PReview"), "Preview")
-eq("DJing kept", R.doubleCapsFix("DJing"), nil)
-eq("QAed kept", R.doubleCapsFix("QAed"), nil)
-eq("GBps kept", R.doubleCapsFix("GBps"), nil)
-eq("PRs kept", R.doubleCapsFix("PRs"), nil)
-
 eq("code: semicolon in prose", R.looksLikeCode("Done; i"), false)
 eq("code: footnote", R.looksLikeCode("see [1] i"), false)
 eq("code: indexing", R.looksLikeCode("use arr["), true)
@@ -210,9 +165,8 @@ eq("code: arrow", R.looksLikeCode("a -> "), true)
 eq("code: call", R.looksLikeCode("f() "), true)
 eq("code: semicolon at end", R.looksLikeCode("x = 1;"), true)
 eq("code: brace", R.looksLikeCode("if x {"), true)
-eq("dialogue tag after ?", R.shouldCapitalize('"what?" '), false)
+eq("after a quoted question", R.shouldCapitalize('"what?" '), true)
 eq("quote then period", R.shouldCapitalize('said "hi." '), true)
-eq("checkbox being filled", R.shouldCapitalize("\n- ["), false)
 
 ---------------------------------------------------------------------------
 -- Tenth review
@@ -220,10 +174,4 @@ for _, b in ipairs({ "See you Fri. ", "Born Jan. ", "Smith et al. ", "Acme Corp.
   eq("no capital after " .. b, R.shouldCapitalize(b), false)
 end
 eq("called Al. still a sentence end", R.shouldCapitalize("I called Al. "), true)
-eq("DOes fixed", R.doubleCapsFix("DOes"), "Does")
-eq("THes fixed", R.doubleCapsFix("THes"), "Thes")
-eq("OSes kept", R.doubleCapsFix("OSes"), nil)
-eq("VMs kept", R.doubleCapsFix("VMs"), nil)
 eq("i) list marker stays", R.wordEndFix("i", nil, ")", "\n"), nil)
-eq("heading", R.shouldCapitalize("\n# "), true)
-eq("subheading", R.shouldCapitalize("\n## "), true)

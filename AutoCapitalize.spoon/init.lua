@@ -12,7 +12,7 @@ local obj = {}
 obj.__index = obj
 
 obj.name = "AutoCapitalize"
-obj.version = "2.0.0"
+obj.version = "3.0.0"
 obj.author = "Alexandra Petryga"
 obj.homepage = "https://github.com/petryga/AutoCapitalize"
 obj.license = "MIT - https://opensource.org/licenses/MIT"
@@ -116,52 +116,15 @@ obj.browsers = { "com.apple.Safari", "com.apple.SafariTechnologyPreview", "org.m
 --- CodeMirror). codeClasses aren't checked in them. Bundle IDs.
 obj.proseApps = { "md.obsidian" }
 
---- AutoCapitalize.lowercaseWords
---- Variable
---- Words that start with a lowercase letter. At the start of a sentence they're written exactly
---- as listed, whatever capitals were typed after the first letter ("iphone" -> "iPhone").
-obj.lowercaseWords = R.defaultLowercaseWords
-
 --- AutoCapitalize.abbreviations
 --- Variable
 --- Abbreviations that end with a dot but don't end a sentence.
 obj.abbreviations = R.defaultAbbreviations
 
---- AutoCapitalize.doubleCapsOK
---- Variable
---- Words that really start with two capitals then lowercase (not a typo).
-obj.doubleCapsOK = R.defaultDoubleCapsOK
-
 --- AutoCapitalize.capitalizeI
 --- Variable
 --- Turn a lone "i" into "I". Default true.
 obj.capitalizeI = true
-
---- AutoCapitalize.fixDoubleCapitals
---- Variable
---- Turn "THe" into "The". Default true.
-obj.fixDoubleCapitals = true
-
---- AutoCapitalize.listItems
---- Variable
---- Capitalize the first letter of list items ("- item", "1) item"). Default true.
-obj.listItems = true
-
---- AutoCapitalize.sentenceEndingAbbreviations
---- Variable
---- Abbreviations that often end a sentence ("etc.", "a.m.", "p.m."). After them, a common
---- sentence starter ("then", "thanks", "we"...) gets a capital once the word is typed.
-obj.sentenceEndingAbbreviations = R.sentenceEndingAbbreviations
-
---- AutoCapitalize.strongSentenceStarters
---- Variable
---- After "a.m.", "p.m.", "U.S." and "U.K.", only these words start a sentence.
-obj.strongSentenceStarters = R.strongSentenceStarters
-
---- AutoCapitalize.sentenceStarters
---- Variable
---- The words that count as sentence starters after sentenceEndingAbbreviations.
-obj.sentenceStarters = R.sentenceStarters
 
 --- AutoCapitalize.chromeAccessibility
 --- Variable
@@ -728,14 +691,7 @@ function obj:start()
   sets.allSites = nil
   S.engine = Engine.new({
     abbreviations = R.toSet(self.abbreviations, true),
-    lowercaseWords = R.toCaseMap(self.lowercaseWords),
-    doubleCapsOK = self.doubleCapsOK,
     capitalizeI = self.capitalizeI,
-    fixDoubleCapitals = self.fixDoubleCapitals,
-    listItems = self.listItems,
-    sentenceEndingAbbreviations = self.sentenceEndingAbbreviations,
-    sentenceStarters = R.toSet(self.sentenceStarters, true),
-    strongStarters = R.toSet(self.strongSentenceStarters, true),
   })
   S.excludedCache, S.fieldCache = {}, {}
   S.enabled = hs.settings.get(SETTINGS_ENABLED) ~= false

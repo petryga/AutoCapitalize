@@ -27,38 +27,6 @@ R.defaultAbbreviations = {
   "gov.", "sen.", "gen.", "lt.", "sgt.", "capt.", "rev.", "mt.", "ave.", "blvd.", "rd.",
 }
 
---- Abbreviations that often end a sentence too ("Bring pens, paper, etc. Then leave").
---- After these, the next word gets a capital when it's a common sentence starter.
-R.sentenceEndingAbbreviations = { "etc.", "a.m.", "p.m.", "u.s.", "u.k." }
-
---- Words that usually start a sentence. Used only after sentenceEndingAbbreviations.
---- After "a.m.", "p.m.", "U.S." and "U.K." only these start a sentence: "at 5 p.m. if that
---- works" stays lowercase.
-R.strongSentenceStarters = { "thanks", "thank", "please", "however", "also" }
-
-R.sentenceStarters = {
-  "the", "then", "thanks", "thank", "we", "it", "this", "that", "these", "those", "they",
-  "there", "but", "so", "see", "please", "also", "however", "now", "next", "my", "our",
-  "you", "he", "she", "what", "how", "why", "when", "if", "let", "after", "before",
-}
-
---- Words with a lowercase first letter. At the start of a sentence they're written exactly
---- like this, whatever capitals you typed after the first letter ("iphone" -> "iPhone").
-R.defaultLowercaseWords = {
-  "iPhone", "iPad", "iPod", "iOS", "iPadOS", "iCloud", "iMac", "iMessage", "iTerm", "iTunes",
-  "macOS", "watchOS", "tvOS", "visionOS", "eBay", "jQuery", "npm", "pnpm", "eSIM",
-}
-
---- Two capitals then lowercase is a typo ("THe"), except for these.
---- A 2-letter entry allows any ending ("DJing", "MCed", "GBps"); a longer entry must match the
---- start of the word ("THz" is fine, but "THe" is still fixed).
---- Plurals are always fine: "IDs", "PCs", "OSes".
-R.defaultDoubleCapsOK = {
-  "OS", "UI", "PC", "TV", "DB", "VM",
-  "DJ", "VJ", "MC", "KB", "MB", "GB", "TB", "PB", "QA", "PR", "ID", "OK", "KO",
-  "MHz", "GHz", "KHz", "THz", "OAuth", "XPath", "XQuery", "VMware", "QBasic",
-}
-
 --- Words that start a web address when followed by ":" (or "." for www).
 local SCHEMES = { http = ":", https = ":", ftp = ":", mailto = ":", www = "." }
 
@@ -73,8 +41,6 @@ local I_TRIGGERS = { [" "] = true, [","] = true, ["'"] = true, ["’"] = true, [
 -- Helpers
 
 local function endsWith(s, suffix) return suffix ~= "" and s:sub(-#suffix) == suffix end
-
-local QUOTE_CLOSERS = { '"', "'", "”", "’", "»" }
 
 local function stripSuffixes(s, list)
   local changed = true
@@ -92,13 +58,6 @@ function R.toSet(list, lower)
   local set = {}
   for _, w in ipairs(list or {}) do set[lower and w:lower() or w] = true end
   return set
-end
-
---- Turn a list of words into a map from lowercase to the word as written.
-function R.toCaseMap(list)
-  local map = {}
-  for _, w in ipairs(list or {}) do map[w:lower()] = w end
-  return map
 end
 
 --- Normalize text read from an app: line separators to "\n", non-breaking spaces to spaces.
@@ -171,8 +130,10 @@ end
 -- Sentence starts
 
 --- Should the next letter be a capital, given the text just before the cursor?
---- opts.abbreviations: set of lowercase abbreviations; opts.listItems: capitalize "- item";
---- opts.inCode: whether the cursor is inside `inline code` (default: count backticks in buf).
+--- The same cases as the Mac's own "Capitalize words automatically": the start of a field or a
+--- line, and after ". ", "! " or "? " (but not after an abbreviation like "e.g." or "...").
+--- opts.abbreviations: set of lowercase abbreviations;
+--- opts.inCode: whether the cursor is inside code (default: count backticks in buf).
 function R.shouldCapitalize(buf, opts)
   opts = opts or {}
   local abbreviations = opts.abbreviations or R.toSet(R.defaultAbbreviations)
@@ -181,8 +142,6 @@ function R.shouldCapitalize(buf, opts)
   if inCode == nil then inCode = R.insideInlineCode(buf) end
   if inCode then return false end
 
-  -- "- [x": a checkbox being filled in, not the start of an item
-  if buf:match("\n[ \t]*[-%*%+][ \t]+%[$") then return false end
   local s = stripSuffixes(buf, R.openers)          -- '. "hello' and '. (hello'
   local t = s:gsub(" +$", "")
   -- Start of the field or a line. Not after indentation: an indented line is most likely code
@@ -190,20 +149,9 @@ function R.shouldCapitalize(buf, opts)
   if endsWith(t, R.START) then return #t == #s end
   if t:match("\t+$") then return false end
 
-  if opts.listItems ~= false then                   -- "- item", "* item", "1) item", "- [ ] item"
-    local line = t:match("\n([^\n]*)$")
-    if line and #t < #s and (line:match("^[ \t]*[-%*%+>]$") or line:match("^#+$") or line:match("^[ \t]*%a%)$") or line:match("^[ \t]*•$")
-        or line:match("^[ \t]*[-%*%+][ \t]+%[[ xX]%]$") or line:match("^[ \t]*%d+[%.%)]$")) then
-      return true
-    end
-  end
-
   if #t == #s then return false end                 -- need a space after the punctuation
-  local inner = stripSuffixes(t, QUOTE_CLOSERS)
-  local quoted = #inner < #t
   t = stripSuffixes(t, R.closers)                   -- 'said "hi." then'
   if not t:match("[%.!%?]$") then return false end
-  if quoted and t:match("[!%?]$") then return false end  -- '"what?" he said': a dialogue tag
   if t:match("%.%.$") then return false end         -- "..." ellipsis
   local lower = t:lower()
   for abbr in pairs(abbreviations) do
@@ -213,23 +161,6 @@ function R.shouldCapitalize(buf, opts)
     end
   end
   return true
-end
-
---- Does the text end with one of the abbreviations that often end a sentence, then a space?
---- Returns that abbreviation (lowercase), or false.
---- ("pens, paper, etc. " -> true). The next word decides: see R.sentenceStarters.
-function R.afterSentenceAbbreviation(buf, list)
-  local t = buf:gsub(NBSP, " ")
-  local s = t:gsub(" +$", "")
-  if #s == #t then return false end
-  local lower = s:lower()
-  for _, abbr in ipairs(list or R.sentenceEndingAbbreviations) do
-    if endsWith(lower, abbr) then
-      local prev = lower:sub(-#abbr - 1, -#abbr - 1)
-      if prev == "" or not prev:match("[%w_]") then return abbr end
-    end
-  end
-  return false
 end
 
 ---------------------------------------------------------------------------
@@ -263,57 +194,25 @@ function R.upperOf(ch)
   return u and utf8.char(u) or nil
 end
 
-local TWO_LETTER_ENDINGS = { ing = true, ed = true, er = true, ers = true, ps = true, ["'s"] = true }
-
---- "THe" -> "The" for a whole word; nil if the word is fine.
-function R.doubleCapsFix(word, okList)
-  okList = okList or R.defaultDoubleCapsOK
-  if not word:match("^%u%u%l+$") then return nil end
-  local rest = word:sub(3)
-  if rest == "s" then return nil end                      -- plurals: "IDs", "VMs"
-  local prefix = word:sub(1, 2)
-  if rest == "es" then                                    -- "OSes", but not "DOes" or "THes"
-    for _, ok in ipairs(okList) do if ok == prefix then return nil end end
-  end
-  for _, ok in ipairs(okList) do
-    -- two-letter entries allow only common endings: "DJing", "QAed", "GBps", not "IDea"
-    if #ok == 2 and word:sub(1, 2) == ok and TWO_LETTER_ENDINGS[rest] then return nil end
-    if #ok > 2 and word:sub(1, #ok) == ok then return nil end
-  end
-  return word:sub(1, 1) .. word:sub(2):lower()
-end
-
 ---------------------------------------------------------------------------
 -- Word ends
 
 --- When a word ends (delimiter typed), should it be rewritten?
----   word        the word as it is now (e.g. "IPhone")
----   auto        nil, or { typed = "i", cap = "I" } if we capitalized its first letter
+---   word        the word as it is now (e.g. "Https")
+---   auto        nil, or { typed = "h", cap = "H" } if we capitalized its first letter
 ---   delimiter   the character that ended it (" ", "@", ":", "\n", ...)
 ---   before      the text before the word
----   opts        { lowercaseWords = map from toCaseMap, capitalizeI = bool,
----                 fixDoubleCapitals = bool, doubleCapsOK = list,
----                 inCode = bool (default: count backticks in `before`) }
+---   opts        { capitalizeI = bool, inCode = bool (default: count backticks in `before`) }
 --- Returns the replacement word, or nil.
 function R.wordEndFix(word, auto, delimiter, before, opts)
   opts = opts or {}
   if word == "" then return nil end
   local inCode = opts.inCode
   if inCode == nil then inCode = R.insideInlineCode(before) end
-  local lw = word:lower()
-  local lowercaseWords = opts.lowercaseWords or R.toCaseMap(R.defaultLowercaseWords)
-  if not auto and lowercaseWords[lw] and word:match("^%u%u%l") and not inCode then
-    return lowercaseWords[lw]                              -- "IPhone" mid-sentence -> "iPhone"
-  end
   if auto then
-    if lowercaseWords[lw] then                             -- "iphone"/"IPhone" -> "iPhone"
-      return lowercaseWords[lw] ~= word and lowercaseWords[lw] or nil
-    end
     local restored = auto.typed .. word:sub(#auto.cap + 1)
     if delimiter == "@" then return restored end           -- "john@..." is an email
-    -- "a) first", "i) first": a one-letter list marker at the start of a line keeps its case
-    if delimiter == ")" and utf8.len(word) == 1 and before:sub(-1) == R.START then return restored end
-    if SCHEMES[lw] and SCHEMES[lw] == delimiter then return restored end  -- "https:", "www."
+    if SCHEMES[word:lower()] == delimiter then return restored end  -- "https:", "www."
   end
   if opts.capitalizeI ~= false and word == "i" and I_TRIGGERS[delimiter] then
     local prev = before:sub(-1)
@@ -326,11 +225,6 @@ function R.wordEndFix(word, auto, delimiter, before, opts)
     local prevWord = before:match("(%a+)[ \t]+$")
     local codeWord = prevWord and CODE_WORDS[prevWord:lower()]
     if boundary and not inCode and not listy and not codeWord then return "I" end
-  end
-  -- "THe" -> "The". Not when we added the first capital: then a capital second letter was
-  -- typed on purpose ("iPhone"-style names).
-  if opts.fixDoubleCapitals ~= false and not auto and not inCode then
-    return R.doubleCapsFix(word, opts.doubleCapsOK)
   end
   return nil
 end
